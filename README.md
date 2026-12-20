@@ -46,7 +46,7 @@ The main timer grows up to 96 sp and scales down to fit longer durations or narr
 
 Pause freezes both timers, interval progress, and any sound still ringing. Resume continues the same session from that point, preserving the remaining fraction of the interval without playing an extra starting sound. Pausing the final sound also pauses completion until resumed. Pause becomes available once playback starts. Paused sessions survive rotation, reopening, and screen lock; settings stay locked until the session ends.
 
-Stop inside the app asks for confirmation. Choose Keep ticking, or Keep paused during a pause, to keep the session. Choose Stop to end it and return to configuration. Beginning another session resets both the timer and counter. Configuration is hidden during playback. The timer survives rotation, reopening, and screen lock because its monotonic start time belongs to the service.
+Stop inside the app asks for confirmation. Choose Keep going, or Keep paused during a pause, to keep the session. Choose Stop to end it and return to configuration. Beginning another session resets both the timer and counter. Configuration is hidden during playback. The timer survives rotation, reopening, and screen lock because its monotonic start time belongs to the service.
 
 Playback uses media volume and never requests audio focus, so it can mix with music or podcasts. It continues when you rotate, leave the app, dismiss its recent task, or lock the screen. Reopen Moments to see the active session. Process termination, force-stop, or reboot ends playback. Settings survive those events.
 
