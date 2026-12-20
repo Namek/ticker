@@ -12,6 +12,9 @@
                 android:orientation="vertical" android:gravity="center_vertical">
                 <LinearLayout android:id="@+id/brand_header" android:layout_width="match_parent" android:layout_height="wrap_content"
                     android:minHeight="@dimen/setup_header_height" android:orientation="horizontal" android:gravity="center_vertical">
+                    <ImageView android:layout_width="@dimen/brand_logo_size" android:layout_height="@dimen/brand_logo_size"
+                        android:layout_marginEnd="12dp" android:src="@drawable/app_logo"
+                        android:contentDescription="@null" android:importantForAccessibility="no" />
                     <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
                         android:orientation="vertical">
                         <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -20,9 +23,6 @@
                         <TextView android:id="@+id/setup_subtitle" android:layout_width="match_parent" android:layout_height="wrap_content"
                             android:layout_marginTop="4dp" android:text="@string/find_your_pace" android:textSize="14sp" android:textColor="@color/muted" />
                     </LinearLayout>
-                    <ImageView android:layout_width="44dp" android:layout_height="44dp" android:padding="12dp"
-                        android:background="@drawable/dial_badge" android:src="@drawable/ic_time" android:tint="@color/accent"
-                        android:contentDescription="@null" android:importantForAccessibility="no" />
                 </LinearLayout>
 
                 <RadioGroup android:id="@+id/limit_mode" android:layout_width="match_parent" android:layout_height="wrap_content"
