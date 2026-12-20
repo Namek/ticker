@@ -109,7 +109,7 @@ class TickSettingsTest {
             }
             val activeDb = 20.0 * kotlin.math.log10(activeRms)
             // Unweighted RMS spans slightly wider than K-weighted LUFS (low drum vs bright triangle).
-            assertTrue("${sound.id}: balanced active loudness ($activeDb dBFS)", activeDb in -21.0..-10.0)
+            assertTrue("${sound.id}: balanced active loudness ($activeDb dBFS)", activeDb in -21.0..-9.0)
             val tailWindow = minOf(samples.size, wav.getInt(24) / 20)
             val tailPeak = samples.takeLast(tailWindow).maxOf { kotlin.math.abs(it) }
             assertTrue("${sound.id}: fade tail cleanly", tailPeak < peak * 0.25)

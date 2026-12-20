@@ -60,8 +60,17 @@ SOUNDS = [
         fade_power=1.2, ceiling=0.87,
     ),
     SoundSpec(
-        "soft_drum", "soft-drum-original.mp3", 0.000, 1_200, 400, -17.5, "momentary",
-        ("highpass=f=45:poles=2", "equalizer=f=320:t=q:w=1.0:g=2.0"),
+        "soft_drum", "soft-drum-original.mp3", 0.000, 1_200, 400, -15.0, "momentary",
+        # Trim sub-95 Hz rumble and add warm upper-harmonic body so it speaks clearly on phone speakers.
+        (
+            "highpass=f=95:poles=2",
+            "volume=3.8",
+            "asoftclip=type=tanh:threshold=0.32",
+            "equalizer=f=240:t=q:w=0.85:g=7.5",
+            "equalizer=f=520:t=q:w=0.8:g=9.5",
+            "equalizer=f=950:t=q:w=0.9:g=4.5",
+            "lowpass=f=4200:poles=2",
+        ),
         fade_power=1.2, ceiling=0.87,
     ),
     SoundSpec(

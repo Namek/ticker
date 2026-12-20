@@ -50,6 +50,6 @@ The 2026-12-19 rework upgrades the three weakest previous sources (`electric_clo
 
 - Converts to mono 44.1 kHz / 16-bit PCM WAV, removes DC offset, and trims to a single clean strike starting within the first 15 ms.
 - Uses targeted high-pass filtering and subtle tonal EQ to clear low-end rumble, reveal upper-harmonic clarity on phone speakers (`tick`, `soft_drum`, `low_bell`, `gong`), and tame harsh high-frequency peaks (`bell`, `triangle`, `tingsha`).
-- Matches perceived loudness across the set: sustained cues use ITU-R BS.1770 max momentary loudness (`-16.5 LUFS`, with `soft_drum` and `tingsha` gently tucked to `-17.5 LUFS`), and short percussive cues use peak 100 ms K-weighted RMS (`-16.7` to `-15.5 dBFS`).
+- Matches perceived loudness across the set: sustained cues use ITU-R BS.1770 max momentary loudness (`-16.5 LUFS`, with `tingsha` gently tucked to `-17.5 LUFS` and `soft_drum` lifted with warm upper-harmonic body to `-15.4 LUFS` so it speaks evenly on small phone speakers), and short percussive cues use peak 100 ms K-weighted RMS (`-16.7` to `-15.5 dBFS`).
 - Applies a smooth 1.5 ms attack fade, cosine-power tail fades, and a transparent soft-knee limiter with a strict `-1.0 dBTP` true-peak ceiling so no sample clips on device DACs or when overlapping three tails at 1–2 second intervals (all worst-case 3-stream sums remain below `0.95` full scale).
 - Every sample stays well under SoundPool's 1 MB decoded limit.
