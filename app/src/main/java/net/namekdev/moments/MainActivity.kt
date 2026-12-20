@@ -100,7 +100,7 @@ class MainActivity : Activity() {
             updateTimer()
         } else {
             if (state.active) {
-                preview.stop()
+                preview.stop(immediate = true)
                 dismissPickers()
                 state.settings?.let { showSettings(it) }
             } else dismissStopConfirmation()
@@ -234,7 +234,10 @@ class MainActivity : Activity() {
             selector.onPreview = { position ->
                 if (!session.active && !startPending) preview.play(TickSound.entries[position])
             }
-            selector.onDismissPreview = { preview.stop() }
+            selector.onOpenPicker = {
+                if (!session.active && !startPending) preview.beginSession()
+            }
+            selector.onDismissPreview = { preview.endSession() }
             selector.playingPositionProvider = { preview.sound?.ordinal }
         }
         preview.onStateChanged = {
@@ -393,7 +396,7 @@ class MainActivity : Activity() {
         updateKeepScreenOn()
         timerHandler.removeCallbacks(timerTick)
         renderBackground(session.active || startPending)
-        preview.stop()
+        preview.stop(immediate = true)
         dismissSoundPickers()
         // Keep the pending picker values through rotation, without retaining the old window.
         intervalPicker?.let { picker ->
@@ -604,7 +607,7 @@ class MainActivity : Activity() {
         val count = if (!unlimited.isChecked && mode == LimitMode.COUNT) validate(repeats) else saved.repeatCount
         val limit = if (!unlimited.isChecked && mode == LimitMode.TIME) validateTime() else saved.timeLimitSeconds
         if (count == null || limit == null) return
-        preview.stop()
+        preview.stop(immediate = true)
         dismissPickers()
         saveSettings()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(interval.windowToken, 0)

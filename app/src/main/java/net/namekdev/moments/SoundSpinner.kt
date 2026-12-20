@@ -23,6 +23,7 @@ class SoundSpinner(context: Context, attrs: AttributeSet) : Spinner(context, att
     var onSelection: ((Int) -> Unit)? = null
     var onConfirm: ((Int) -> Unit)? = null
     var onPreview: ((Int) -> Unit)? = null
+    var onOpenPicker: (() -> Unit)? = null
     var onDismissPreview: (() -> Unit)? = null
     var playingPositionProvider: (() -> Int?)? = null
     private var pickerDialog: Dialog? = null
@@ -47,7 +48,7 @@ class SoundSpinner(context: Context, attrs: AttributeSet) : Spinner(context, att
         if (!isEnabled) return false
         val itemsAdapter = adapter ?: return false
         dismissPicker(cancelPreview = false)
-        onDismissPreview?.invoke()
+        onOpenPicker?.invoke()
 
         var pendingSelection = selectedItemPosition
         val dialog = Dialog(context, R.style.PickerDialog)

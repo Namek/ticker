@@ -30,6 +30,7 @@ class SoundSpec:
     fade_power: float = 1.3
     attack_ms: float = 1.5
     ceiling: float = 0.85
+    decay_tau: float | None = None
 
 
 # Ordered to match TickSound: short rhythmic cues first, then tonal/resonant cues.
@@ -84,8 +85,14 @@ SOUNDS = [
         fade_power=1.0, ceiling=0.85,
     ),
     SoundSpec(
-        "tongue_drum", "tongue-drum-original.mp3", 0.000, 2_500, 400, -16.5, "momentary",
-        ("highpass=f=60:poles=2",),
+        "tongue_drum", "tongue-drum-original.mp3", 0.000, 2_500, 400, -12.5, "momentary",
+        # Lift steel harmonics so the low F3 fundamental stays clearly audible on phone speakers.
+        (
+            "highpass=f=80:poles=2",
+            "equalizer=f=700:t=q:w=0.9:g=6.0",
+            "equalizer=f=1350:t=q:w=0.8:g=7.5",
+            "equalizer=f=2400:t=q:w=0.8:g=4.5",
+        ),
         fade_power=1.0, ceiling=0.85,
     ),
     SoundSpec(
@@ -115,10 +122,16 @@ SOUNDS = [
         fade_power=1.3, ceiling=0.85,
     ),
     SoundSpec(
-        "gong", "gong-original.mp3", 0.002, 4_000, 1_200, -16.5, "momentary",
-        # Lift low-mid and presence harmonics so the gong stays clear on phone speakers.
-        ("highpass=f=50:poles=2", "equalizer=f=550:t=q:w=0.9:g=3.5", "equalizer=f=1400:t=q:w=0.8:g=4.5"),
-        fade_power=1.4, ceiling=0.80,
+        "gong", "gong-original.mp3", 0.002, 4_000, 1_000, -13.8, "momentary",
+        # Lift bronze midrange harmonics and apply a smooth natural exponential taper for phone speakers.
+        (
+            "highpass=f=75:poles=2",
+            "equalizer=f=380:t=q:w=0.85:g=5.5",
+            "equalizer=f=820:t=q:w=0.8:g=8.5",
+            "equalizer=f=1650:t=q:w=0.8:g=10.0",
+            "equalizer=f=2900:t=q:w=0.9:g=5.5",
+        ),
+        fade_power=1.1, ceiling=0.85, decay_tau=1.35,
     ),
 ]
 
@@ -206,6 +219,10 @@ def build_sound(spec: SoundSpec) -> tuple[list[float], dict]:
         attack = min(1.0, index / attack_frames)
         tail = min(1.0, (length - 1 - index) / fade_frames)
         envelope = (0.5 - 0.5 * math.cos(math.pi * tail)) ** spec.fade_power
+        if spec.decay_tau is not None:
+            elapsed = index / RATE
+            if elapsed > 0.35:
+                envelope *= math.exp(-(elapsed - 0.35) / spec.decay_tau)
         samples[index] *= attack * envelope
 
     dc = sum(samples) / length
