@@ -126,14 +126,8 @@ class SoundSpinner(context: Context, attrs: AttributeSet) : Spinner(context, att
         val density = context.resources.displayMetrics.density
         val width = minOf(context.resources.displayMetrics.widthPixels - (40 * density).toInt(), (400 * density).toInt())
         val maxHeight = (context.resources.displayMetrics.heightPixels * 0.78f).toInt()
-        dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        dialog.window?.setLayout(width, maxHeight)
         listView.post {
-            val content = listView.parent as? View ?: return@post
-            val chromeHeight = content.height - listView.height
-            if (content.height > maxHeight && maxHeight > chromeHeight) {
-                listView.layoutParams = listView.layoutParams.apply { height = maxHeight - chromeHeight }
-                dialog.window?.setLayout(width, maxHeight)
-            }
             if (pendingSelection >= 0) {
                 listView.setSelectionFromTop(pendingSelection, listView.height / 3)
             }
