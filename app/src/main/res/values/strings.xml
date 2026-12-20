@@ -31,6 +31,8 @@
     <string name="preview_boundary_sound">Preview start and finish sound</string>
     <string name="close_sound_picker">Close sound list</string>
     <string name="sound_selected">Selected</string>
+    <string name="cancel">Cancel</string>
+    <string name="done">Done</string>
     <string name="sound_none">No sound</string>
     <string name="sound_clock">Clock tick</string>
     <string name="sound_electric_clock">Electric wall clock</string>

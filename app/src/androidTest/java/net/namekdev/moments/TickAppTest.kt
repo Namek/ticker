@@ -910,8 +910,11 @@ class TickAppTest {
 
     @Test fun dropdownPreviewsTheSoundAndCanReplayTheSameSelection() {
         assertFalse(activityValue { it.preview.active })
+        val doneLabel = context.getString(R.string.done)
+        val cancelLabel = context.getString(R.string.cancel)
         for (id in listOf(R.id.sound, R.id.boundary_sound)) {
             for (sound in listOf(TickSound.TEMPLE_BLOCK, TickSound.TINGSHA)) {
+                val previous = SettingsStore(context).load().let { if (id == R.id.sound) it.sound else it.boundarySound }
                 repeat(2) { attempt ->
                     scenario.onActivity {
                         val target = if (attempt == 0) {
@@ -929,13 +932,38 @@ class TickAppTest {
                     if (attempt == 1) assertTrue("Current sound should be marked selected", option.isSelected)
                     assertTrue(option.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                     await { activityValue { it.preview.playing && it.preview.sound == sound } }
+                    // Auditioning inside the modal must not overwrite the saved setting before Done.
+                    val mid = SettingsStore(context).load().let { if (id == R.id.sound) it.sound else it.boundarySound }
+                    assertEquals(if (attempt == 0) previous else sound, mid)
+                    val actionLabel = if (attempt == 0) doneLabel else cancelLabel
+                    val action = instrumentation.uiAutomation.rootInActiveWindow
+                        .findAccessibilityNodeInfosByText(actionLabel).first { it.text?.toString() == actionLabel }
+                    assertTrue(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+                    await { activityValue { !it.preview.active } }
                     val saved = SettingsStore(context).load()
                     assertEquals(sound, if (id == R.id.sound) saved.sound else saved.boundarySound)
                     assertFalse(currentState().active)
                     assertReleased()
-                    await { activityValue { !it.preview.active } }
                 }
             }
+            // Previewing another sound and cancelling leaves the saved sound unchanged.
+            val beforeCancel = SettingsStore(context).load().let { if (id == R.id.sound) it.sound else it.boundarySound }
+            scenario.onActivity { it.findViewById<View>(id).performClick() }
+            val otherLabel = context.getString(TickSound.GONG.labelRes)
+            await {
+                instrumentation.uiAutomation.rootInActiveWindow
+                    ?.findAccessibilityNodeInfosByText(otherLabel)?.any { it.text?.toString() == otherLabel } == true
+            }
+            val otherOption = instrumentation.uiAutomation.rootInActiveWindow
+                .findAccessibilityNodeInfosByText(otherLabel).first { it.text?.toString() == otherLabel }
+            assertTrue(otherOption.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
+            val cancelButton = instrumentation.uiAutomation.rootInActiveWindow
+                .findAccessibilityNodeInfosByText(cancelLabel).first { it.text?.toString() == cancelLabel }
+            assertTrue(cancelButton.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+            await { activityValue { !it.preview.active } }
+            val afterCancel = SettingsStore(context).load().let { if (id == R.id.sound) it.sound else it.boundarySound }
+            assertEquals(beforeCancel, afterCancel)
         }
     }
 

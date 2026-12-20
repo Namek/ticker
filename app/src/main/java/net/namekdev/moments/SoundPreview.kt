@@ -15,11 +15,13 @@ class SoundPreview(private val context: Context, private val onFailure: () -> Un
         private set
     var sound: TickSound? = null
         private set
+    var onStateChanged: (() -> Unit)? = null
 
     fun play(sound: TickSound) {
         stop()
         if (sound == TickSound.NONE) return
         this.sound = sound
+        onStateChanged?.invoke()
         try {
             val newPool = SoundPool.Builder().setMaxStreams(1).setAudioAttributes(
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA)
@@ -34,6 +36,7 @@ class SoundPreview(private val context: Context, private val onFailure: () -> Un
                         fail()
                     } else {
                         playing = true
+                        onStateChanged?.invoke()
                         handler.postDelayed({ stop() }, sound.completionMillis)
                     }
                 } catch (_: RuntimeException) {
@@ -48,12 +51,14 @@ class SoundPreview(private val context: Context, private val onFailure: () -> Un
     }
 
     fun stop() {
+        val hadState = pool != null || playing || this.sound != null
         handler.removeCallbacksAndMessages(null)
         pool?.setOnLoadCompleteListener(null)
         pool?.release()
         pool = null
         playing = false
         sound = null
+        if (hadState) onStateChanged?.invoke()
     }
 
     private fun fail() {

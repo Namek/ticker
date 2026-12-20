@@ -199,6 +199,21 @@ class MainActivity : Activity() {
                     preview.play(TickSound.entries[position])
                 }
             }
+            selector.onConfirm = {
+                if (!updatingFields && !session.active && !startPending) {
+                    saveSettings()
+                    updatePreviewButtons(true)
+                }
+            }
+            selector.onPreview = { position ->
+                if (!session.active && !startPending) preview.play(TickSound.entries[position])
+            }
+            selector.onDismissPreview = { preview.stop() }
+            selector.playingPositionProvider = { preview.sound?.ordinal }
+        }
+        preview.onStateChanged = {
+            sound.refreshPicker()
+            boundarySound.refreshPicker()
         }
         button.setOnClickListener { if (!session.active && !startPending) startPlayback() }
         stopButton.setOnClickListener { showStopConfirmation() }
@@ -340,8 +355,8 @@ class MainActivity : Activity() {
     }
 
     private fun dismissSoundPickers() {
-        sound.dismissPicker()
-        boundarySound.dismissPicker()
+        sound.dismissPicker(cancelPreview = false)
+        boundarySound.dismissPicker(cancelPreview = false)
     }
 
     private fun updatePreviewButtons(canEdit: Boolean) {
