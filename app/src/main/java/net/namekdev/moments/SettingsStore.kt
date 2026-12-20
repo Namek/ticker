@@ -15,10 +15,10 @@ class SettingsStore(context: Context) {
         TickSound.fromId(preferences.getString("boundary_sound", preferences.getString("sound", null))),
     )
 
-    fun saveValid(interval: String, repeats: String, unlimited: Boolean, sound: TickSound,
+    fun saveValid(intervalSeconds: Int, repeats: String, unlimited: Boolean, sound: TickSound,
                   limitMode: LimitMode, minutes: String, seconds: String, boundarySound: TickSound) {
         preferences.edit().apply {
-            positiveWholeNumber(interval)?.let { putInt("interval", it) }
+            intervalSeconds.takeIf { it > 0 }?.let { putInt("interval", it) }
             positiveWholeNumber(repeats)?.let { putInt("repeats", it) }
             putBoolean("unlimited", unlimited)
             putString("sound", sound.id)

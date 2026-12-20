@@ -18,13 +18,13 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.SystemClock
 import android.text.Editable
+import android.text.TextPaint
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
-import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.ArrayAdapter
@@ -40,7 +40,8 @@ import android.widget.Toast
 @SuppressLint("SetTextI18n") // Editable numbers deliberately use the parser's ungrouped ASCII format.
 class MainActivity : Activity() {
     private lateinit var store: SettingsStore
-    private lateinit var interval: EditText
+    private lateinit var intervalDial: View
+    private lateinit var interval: TextView
     private lateinit var repeats: EditText
     private lateinit var minutes: EditText
     private lateinit var seconds: EditText
@@ -61,8 +62,13 @@ class MainActivity : Activity() {
     private var startPending = false
     private var updatingFields = false
     private var session = SessionState()
+    private var intervalSeconds = 10
     private var stopConfirmationPending = false
     private var stopDialog: AlertDialog? = null
+    private var intervalPickerOpen = false
+    private var intervalPickerMinutes = 0
+    private var intervalPickerSeconds = 10
+    internal var intervalPicker: IntervalPickerDialog? = null
     private var visible = false
     private val timerHandler = Handler(Looper.getMainLooper())
     private val clearFlash = Runnable { renderBackground(session.active || startPending) }
@@ -89,11 +95,14 @@ class MainActivity : Activity() {
         } else {
             if (state.active) {
                 preview.stop()
-                dismissSoundPickers()
+                dismissPickers()
                 state.settings?.let { showSettings(it) }
             } else dismissStopConfirmation()
             render()
             if (state.active && stopConfirmationPending) showStopConfirmation()
+            if (!state.active && intervalPickerOpen && intervalPicker == null) {
+                showIntervalPicker(intervalPickerMinutes, intervalPickerSeconds)
+            }
         }
     }
     private val connection = object : ServiceConnection {
@@ -124,6 +133,7 @@ class MainActivity : Activity() {
             }
         }
         store = SettingsStore(this)
+        intervalDial = findViewById(R.id.interval_dial)
         interval = findViewById(R.id.interval)
         repeats = findViewById(R.id.repeats)
         minutes = findViewById(R.id.time_minutes)
@@ -155,6 +165,9 @@ class MainActivity : Activity() {
         stopButton = findViewById(R.id.stop)
         pauseButton = findViewById(R.id.pause_resume)
         stopConfirmationPending = savedInstanceState?.getBoolean("confirm_stop") ?: false
+        intervalPickerOpen = savedInstanceState?.getBoolean("interval_picker_open") ?: false
+        intervalPickerMinutes = savedInstanceState?.getInt("interval_picker_minutes") ?: 0
+        intervalPickerSeconds = savedInstanceState?.getInt("interval_picker_seconds") ?: 10
         showSettings(store.load())
 
         val watcher = object : TextWatcher {
@@ -162,25 +175,29 @@ class MainActivity : Activity() {
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
             override fun afterTextChanged(s: Editable?) {
                 if (updatingFields) return
-                validate(interval)
                 if (!unlimited.isChecked) {
                     if (selectedMode() == LimitMode.COUNT) validate(repeats) else validateTime()
                 }
                 saveSettings()
             }
         }
-        interval.addTextChangedListener(watcher)
         repeats.addTextChangedListener(watcher)
         minutes.addTextChangedListener(watcher)
         seconds.addTextChangedListener(watcher)
-        for ((field, decrease, increase) in listOf(
-            Triple(interval, R.id.interval_decrease, R.id.interval_increase),
-            Triple(repeats, R.id.count_decrease, R.id.count_increase))) {
-            for ((id, change) in listOf(decrease to -1, increase to 1)) {
-                findViewById<Button>(id).setOnClickListener {
-                    val current = positiveWholeNumber(field.text.toString()) ?: 1
-                    field.setText((current.toLong() + change).coerceIn(1, Int.MAX_VALUE.toLong()).toString())
-                }
+        intervalDial.setOnClickListener {
+            if (!session.active && !startPending && service != null) {
+                showIntervalPicker(intervalSeconds / 60, intervalSeconds % 60)
+            }
+        }
+        for ((id, change) in listOf(R.id.interval_decrease to -1, R.id.interval_increase to 1)) {
+            findViewById<Button>(id).setOnClickListener {
+                setIntervalSeconds((intervalSeconds.toLong() + change).coerceIn(1, Int.MAX_VALUE.toLong()).toInt())
+            }
+        }
+        for ((id, change) in listOf(R.id.count_decrease to -1, R.id.count_increase to 1)) {
+            findViewById<Button>(id).setOnClickListener {
+                val current = positiveWholeNumber(repeats.text.toString()) ?: 1
+                repeats.setText((current.toLong() + change).coerceIn(1, Int.MAX_VALUE.toLong()).toString())
             }
         }
         limitMode.setOnCheckedChangeListener { _, _ ->
@@ -279,7 +296,7 @@ class MainActivity : Activity() {
                 width = dialSize
                 height = dialSize
             }
-            interval.setTextSize(TypedValue.COMPLEX_UNIT_PX, resources.getDimension(R.dimen.dial_number_size) * dialSize / defaultSize)
+            updateIntervalTextSize()
         }
         var previousWidth = 0
         findViewById<View>(R.id.root).addOnLayoutChangeListener { root, _, _, _, _, _, _, _, _ ->
@@ -315,6 +332,14 @@ class MainActivity : Activity() {
         renderBackground(session.active || startPending)
         preview.stop()
         dismissSoundPickers()
+        // Keep the pending picker values through rotation, without retaining the old window.
+        intervalPicker?.let { picker ->
+            val (m, s) = picker.currentMinutesAndSeconds()
+            intervalPickerMinutes = m
+            intervalPickerSeconds = s
+            picker.dismiss(notify = false)
+        }
+        intervalPicker = null
         // Keep the pending choice through rotation, without retaining the old window.
         stopDialog?.setOnDismissListener(null)
         stopDialog?.dismiss()
@@ -328,6 +353,15 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         outState.putBoolean("confirm_stop", stopConfirmationPending)
+        outState.putBoolean("interval_picker_open", intervalPickerOpen)
+        if (intervalPickerOpen) {
+            intervalPicker?.currentMinutesAndSeconds()?.let { (m, s) ->
+                intervalPickerMinutes = m
+                intervalPickerSeconds = s
+            }
+            outState.putInt("interval_picker_minutes", intervalPickerMinutes)
+            outState.putInt("interval_picker_seconds", intervalPickerSeconds)
+        }
         super.onSaveInstanceState(outState)
     }
 
@@ -354,6 +388,35 @@ class MainActivity : Activity() {
             .show()
     }
 
+    private fun showIntervalPicker(initialMinutes: Int, initialSeconds: Int) {
+        if (session.active || startPending || intervalPicker?.isShowing == true) return
+        clearLimitFocus()
+        intervalPickerOpen = true
+        intervalPickerMinutes = initialMinutes
+        intervalPickerSeconds = initialSeconds
+        intervalPicker = IntervalPickerDialog(
+            context = this,
+            initialMinutes = initialMinutes,
+            initialSeconds = initialSeconds,
+            onConfirm = { chosenSeconds ->
+                intervalPickerOpen = false
+                intervalPicker = null
+                setIntervalSeconds(chosenSeconds)
+            },
+            onDismiss = {
+                intervalPickerOpen = false
+                intervalPicker = null
+            },
+        ).also { it.show() }
+    }
+
+    private fun dismissPickers() {
+        dismissSoundPickers()
+        intervalPickerOpen = false
+        intervalPicker?.dismiss(notify = false)
+        intervalPicker = null
+    }
+
     private fun dismissSoundPickers() {
         sound.dismissPicker(cancelPreview = false)
         boundarySound.dismissPicker(cancelPreview = false)
@@ -377,9 +440,33 @@ class MainActivity : Activity() {
         stopDialog = null
     }
 
+    private fun updateIntervalTextSize() {
+        val defaultSize = resources.getDimension(R.dimen.dial_size)
+        val dialSize = intervalDial.layoutParams.width.takeIf { it > 0 }?.toFloat() ?: defaultSize
+        val desiredPx = resources.getDimension(R.dimen.dial_number_size) * dialSize / defaultSize
+        val availableWidth = (dialSize - intervalDial.paddingLeft - intervalDial.paddingRight).coerceAtLeast(1f)
+        val text = interval.text?.toString().orEmpty()
+        val paint = TextPaint(interval.paint).apply { textSize = desiredPx }
+        val measuredWidth = if (text.isEmpty()) 0f else paint.measureText(text)
+        val fittedPx = if (measuredWidth > availableWidth) desiredPx * availableWidth / measuredWidth else desiredPx
+        interval.setTextSize(TypedValue.COMPLEX_UNIT_PX, fittedPx.coerceAtLeast(1f))
+    }
+
+    internal fun setIntervalSeconds(seconds: Int, save: Boolean = true) {
+        val clamped = seconds.coerceAtLeast(1)
+        intervalSeconds = clamped
+        interval.text = formatInterval(clamped)
+        updateIntervalTextSize()
+        intervalDial.contentDescription = getString(
+            R.string.interval_description,
+            formatDurationDescription(resources, clamped / 60, clamped % 60),
+        )
+        if (save && !updatingFields) saveSettings()
+    }
+
     private fun showSettings(settings: TickSettings) {
         updatingFields = true
-        interval.setText(settings.intervalSeconds.toString())
+        setIntervalSeconds(settings.intervalSeconds, save = false)
         repeats.setText(settings.repeatCount.toString())
         minutes.setText((settings.timeLimitSeconds / 60).toString())
         seconds.setText((settings.timeLimitSeconds % 60).toString())
@@ -394,19 +481,17 @@ class MainActivity : Activity() {
     }
 
     private fun saveSettings() {
-        store.saveValid(interval.text.toString(), repeats.text.toString(), unlimited.isChecked, selectedSound(),
+        store.saveValid(intervalSeconds, repeats.text.toString(), unlimited.isChecked, selectedSound(),
             selectedMode(), minutes.text.toString(), seconds.text.toString(), selectedBoundarySound())
         updateDurationPreview()
     }
 
     private fun updateDurationPreview() {
-        val intervalSeconds = positiveWholeNumber(interval.text.toString())
         val duration = when {
             selectedMode() == LimitMode.TIME -> timeLimitSeconds(minutes.text.toString(), seconds.text.toString())?.toLong()
-            else -> positiveWholeNumber(repeats.text.toString())?.let { count -> intervalSeconds?.toLong()?.times(count) }
+            else -> positiveWholeNumber(repeats.text.toString())?.let { count -> intervalSeconds.toLong() * count }
         }
         findViewById<TextView>(R.id.duration_preview).text = when {
-            intervalSeconds == null -> getString(R.string.duration_invalid)
             unlimited.isChecked -> getString(R.string.no_time_limit)
             duration == null -> getString(R.string.duration_invalid)
             else -> formatTimer(duration)
@@ -451,14 +536,13 @@ class MainActivity : Activity() {
     }
 
     private fun startPlayback() {
-        val intervalSeconds = validate(interval)
         val saved = store.load()
         val mode = selectedMode()
         val count = if (!unlimited.isChecked && mode == LimitMode.COUNT) validate(repeats) else saved.repeatCount
         val limit = if (!unlimited.isChecked && mode == LimitMode.TIME) validateTime() else saved.timeLimitSeconds
-        if (intervalSeconds == null || count == null || limit == null) return
+        if (count == null || limit == null) return
         preview.stop()
-        dismissSoundPickers()
+        dismissPickers()
         saveSettings()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(interval.windowToken, 0)
         startPending = true
@@ -512,9 +596,9 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.playback_screen).visibility = if (active) View.VISIBLE else View.GONE
         val canEdit = service != null && !active
         val timeMode = selectedMode() == LimitMode.TIME
+        intervalDial.isEnabled = canEdit
         interval.isEnabled = canEdit
-        interval.imeOptions = if (unlimited.isChecked) EditorInfo.IME_ACTION_DONE else EditorInfo.IME_ACTION_NEXT
-        interval.nextFocusForwardId = when {
+        intervalDial.nextFocusForwardId = when {
             unlimited.isChecked -> R.id.sound
             timeMode -> R.id.time_minutes
             else -> R.id.repeats

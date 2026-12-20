@@ -83,6 +83,23 @@ def set_number(name, value):
     shell("input", "keyevent", "KEYCODE_BACK")
 
 
+def set_interval(minutes, seconds):
+    tap_id("interval")
+    find(resource=PACKAGE + ":id/interval_picker_confirm")
+    for index, value in enumerate((minutes, seconds)):
+        fields = [item for item in tree().iter("node") if item.get("resource-id") == "android:id/numberpicker_input"]
+        assert len(fields) == 2, fields
+        field = fields[index]
+        tap(field)
+        shell("input", "keyevent", "KEYCODE_MOVE_END")
+        if field.get("text"):
+            shell("input", "keyevent", *("KEYCODE_DEL" for _ in field.get("text")))
+        shell("input", "text", str(value))
+    tap_id("interval_picker_confirm")
+    expected = f"{minutes:02d}:{seconds:02d}"
+    wait_for(lambda: (node(resource=PACKAGE + ":id/interval") or ET.Element("n")).get("text") == expected)
+
+
 def dump():
     return shell("dumpsys", "activity", "service", SERVICE)
 
@@ -163,7 +180,7 @@ shell("pm", "clear-permission-flags", PACKAGE, PERMISSION, "user-set", "user-fix
 shell("settings", "put", "system", "accelerometer_rotation", "0")
 shell("settings", "put", "system", "user_rotation", "0")
 launch()
-set_number("interval", 2)
+set_interval(0, 2)
 set_number("repeats", 7)
 find(resource=PACKAGE + ":id/repeats")
 tap_id("unlimited")
@@ -275,7 +292,7 @@ shell("run-as", PACKAGE, "kill", "-9", pid)
 time.sleep(1)
 assert_released()
 launch()
-assert find(resource=PACKAGE + ":id/interval").get("text") == "2"
+assert find(resource=PACKAGE + ":id/interval").get("text") == "00:02"
 assert saved_settings()["repeats"] == "7"
 assert_unlimited()
 find(text="Gong")
@@ -290,7 +307,7 @@ adb("wait-for-device", timeout=60)
 wait_for(lambda: shell("getprop", "sys.boot_completed").strip() == "1", timeout=60)
 assert_released()
 launch()
-assert find(resource=PACKAGE + ":id/interval").get("text") == "2"
+assert find(resource=PACKAGE + ":id/interval").get("text") == "00:02"
 assert saved_settings()["repeats"] == "7"
 assert_unlimited()
 find(text="Gong")
@@ -298,7 +315,7 @@ assert count() == 0
 print("PASS: reboot ends playback and retains settings.", flush=True)
 
 tap_id("time_mode")
-set_number("interval", 4)
+set_interval(0, 4)
 set_number("time_minutes", 0)
 set_number("time_seconds", 11)
 tap_id("start_stop")
@@ -351,7 +368,7 @@ print("PASS: count mode shows remaining time and intervals; switching modes pres
 
 # Persist every setting, including the inactive count and time limit under Unlimited.
 tap_id("count_mode")
-set_number("interval", 3)
+set_interval(0, 3)
 set_number("repeats", 19)
 tap_id("time_mode")
 set_number("time_minutes", 1)
@@ -369,7 +386,7 @@ wait_for(lambda: expected.items() <= saved_settings().items())
 shell("am", "force-stop", PACKAGE)
 launch()
 assert expected.items() <= saved_settings().items()
-assert find(resource=PACKAGE + ":id/interval").get("text") == "3"
+assert find(resource=PACKAGE + ":id/interval").get("text") == "00:03"
 assert_unlimited()
 find(text="No sound")
 print("PASS: all seven settings survive force-stop without starting a session, including both limits and No sound.", flush=True)

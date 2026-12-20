@@ -252,7 +252,8 @@ class TickService : Service() {
         return Notification.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(if (state.phase == Phase.PAUSED) R.string.notification_paused else R.string.notification_title))
-            .setContentText(getString(R.string.notification_count, state.completed, state.settings?.intervalSeconds ?: 10))
+            .setContentText(getString(R.string.notification_count, state.completed,
+                formatInterval(state.settings?.intervalSeconds ?: 10)))
             .setContentIntent(open)
             .apply {
                 if (state.phase == Phase.PLAYING || state.phase == Phase.PAUSED) {

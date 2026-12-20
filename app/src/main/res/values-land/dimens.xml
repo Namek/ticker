@@ -5,7 +5,9 @@
     <dimen name="setup_gap">4dp</dimen>
     <dimen name="dial_size">176dp</dimen>
     <dimen name="dial_area_height">224dp</dimen>
-    <dimen name="dial_number_size">48sp</dimen>
+    <dimen name="dial_number_size">40sp</dimen>
+    <dimen name="interval_picker_text_size">22sp</dimen>
+    <dimen name="interval_picker_body_padding">8dp</dimen>
     <dimen name="sound_row_padding">0dp</dimen>
     <dimen name="limit_height">56dp</dimen>
     <dimen name="duration_height">32dp</dimen>

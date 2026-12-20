@@ -79,18 +79,18 @@ class TickAppTest {
 
     @Test fun defaultsValidationAndAutomaticSettingsRestoration() {
         assertEquals(TickSettings(), SettingsStore(context).load())
+        assertEquals("00:10", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
         assertEquals(R.id.count_mode, activityValue { it.findViewById<RadioGroup>(R.id.limit_mode).checkedRadioButtonId })
         assertFalse(activityValue { it.findViewById<View>(R.id.playback_error).isShown })
         scenario.onActivity { activity ->
-            val interval = activity.findViewById<EditText>(R.id.interval)
             val repeats = activity.findViewById<EditText>(R.id.repeats)
             for (invalid in listOf("", "0", "-1", "2147483648")) {
-                interval.setText(invalid)
+                repeats.setText(invalid)
                 activity.findViewById<Button>(R.id.start_stop).performClick()
-                assertNotNull(interval.error)
+                assertNotNull(repeats.error)
                 assertFalse(service.state.active)
             }
-            interval.setText("7")
+            activity.setIntervalSeconds(7)
             repeats.setText("13")
             activity.findViewById<RadioButton>(R.id.unlimited).isChecked = true
             assertFalse(repeats.isEnabled)
@@ -98,17 +98,124 @@ class TickAppTest {
         }
         assertEquals(TickSettings(7, 13, true), SettingsStore(context).load())
         scenario.recreate()
-        assertEquals("7", activityValue { it.findViewById<EditText>(R.id.interval).text.toString() })
+        assertEquals("00:07", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
         assertEquals("13", activityValue { it.findViewById<EditText>(R.id.repeats).text.toString() })
         assertTrue(activityValue { it.findViewById<RadioButton>(R.id.unlimited).isChecked })
         assertFalse(activityValue { it.findViewById<EditText>(R.id.repeats).isEnabled })
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        assertEquals("00:07", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
         assertEquals("13", activityValue { it.findViewById<EditText>(R.id.repeats).text.toString() })
         assertFalse(activityValue { it.findViewById<EditText>(R.id.repeats).isEnabled })
         scenario.onActivity { it.findViewById<RadioGroup>(R.id.limit_mode).check(R.id.count_mode) }
         assertTrue(activityValue { it.findViewById<EditText>(R.id.repeats).isEnabled })
         assertTrue(activityValue { it.findViewById<EditText>(R.id.repeats).isShown })
+    }
+
+    @Test fun intervalPickerChoosesMinutesAndSecondsRejectsZeroAndPersists() {
+        val doneLabel = context.getString(R.string.done)
+        val cancelLabel = context.getString(R.string.cancel)
+        fun clickPickerAction(label: String) {
+            await {
+                instrumentation.uiAutomation.rootInActiveWindow
+                    ?.findAccessibilityNodeInfosByText(label)?.any { it.text?.toString() == label } == true
+            }
+            val action = instrumentation.uiAutomation.rootInActiveWindow
+                .findAccessibilityNodeInfosByText(label).first { it.text?.toString() == label }
+            assertTrue(action.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        }
+        scenario.onActivity { it.findViewById<View>(R.id.interval_dial).performClick() }
+        await { activityValue { it.intervalPicker?.isShowing == true } }
+        scenario.onActivity { activity ->
+            val picker = activity.intervalPicker!!
+            assertEquals(0, picker.minutesPicker.value)
+            assertEquals(10, picker.secondsPicker.value)
+            picker.minutesPicker.value = 5
+            picker.secondsPicker.value = 0
+        }
+        clickPickerAction(doneLabel)
+        await { activityValue { it.intervalPicker == null } }
+        assertEquals("05:00", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
+        assertEquals(300, SettingsStore(context).load().intervalSeconds)
+        assertEquals("50:00", activityValue { it.findViewById<TextView>(R.id.duration_preview).text.toString() })
+
+        // Cancelling leaves the saved interval unchanged.
+        scenario.onActivity { it.findViewById<View>(R.id.interval_dial).performClick() }
+        await { activityValue { it.intervalPicker?.isShowing == true } }
+        scenario.onActivity { activity ->
+            val picker = activity.intervalPicker!!
+            assertEquals(5, picker.minutesPicker.value)
+            assertEquals(0, picker.secondsPicker.value)
+            picker.minutesPicker.value = 1
+            picker.secondsPicker.value = 30
+        }
+        clickPickerAction(cancelLabel)
+        await { activityValue { it.intervalPicker == null } }
+        assertEquals("05:00", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
+        assertEquals(300, SettingsStore(context).load().intervalSeconds)
+
+        // Zero minutes and zero seconds cannot be confirmed.
+        scenario.onActivity { it.findViewById<View>(R.id.interval_dial).performClick() }
+        await { activityValue { it.intervalPicker?.isShowing == true } }
+        scenario.onActivity { activity ->
+            val picker = activity.intervalPicker!!
+            picker.minutesPicker.value = 0
+            picker.secondsPicker.value = 0
+        }
+        clickPickerAction(doneLabel)
+        instrumentation.waitForIdleSync()
+        assertTrue(activityValue { it.intervalPicker?.isShowing == true })
+        assertEquals(300, SettingsStore(context).load().intervalSeconds)
+        val minError = context.getString(R.string.interval_min_error)
+        assertTrue(instrumentation.uiAutomation.rootInActiveWindow
+            .findAccessibilityNodeInfosByText(minError).any { it.text?.toString() == minError })
+
+        // Selecting minutes and seconds commits and survives recreation and relaunch.
+        scenario.onActivity { activity ->
+            val picker = activity.intervalPicker!!
+            picker.minutesPicker.value = 1
+            picker.secondsPicker.value = 30
+        }
+        clickPickerAction(doneLabel)
+        await { activityValue { it.intervalPicker == null } }
+        assertEquals("01:30", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
+        assertEquals(90, SettingsStore(context).load().intervalSeconds)
+        assertEquals("15:00", activityValue { it.findViewById<TextView>(R.id.duration_preview).text.toString() })
+        scenario.recreate()
+        assertEquals("01:30", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
+        scenario.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        assertEquals("01:30", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
+        assertEquals(90, SettingsStore(context).load().intervalSeconds)
+    }
+
+    @Test fun intervalPickerSurvivesRotationWithPendingValues() {
+        scenario.onActivity { it.findViewById<View>(R.id.interval_dial).performClick() }
+        await { activityValue { it.intervalPicker?.isShowing == true } }
+        scenario.onActivity { activity ->
+            val picker = activity.intervalPicker!!
+            picker.minutesPicker.value = 3
+            picker.secondsPicker.value = 45
+        }
+        scenario.recreate()
+        await { activityValue { it.intervalPicker?.isShowing == true } }
+        assertEquals(10, SettingsStore(context).load().intervalSeconds)
+        scenario.onActivity { activity ->
+            val picker = activity.intervalPicker!!
+            assertEquals(3, picker.minutesPicker.value)
+            assertEquals(45, picker.secondsPicker.value)
+        }
+        val doneLabel = context.getString(R.string.done)
+        await {
+            instrumentation.uiAutomation.rootInActiveWindow
+                ?.findAccessibilityNodeInfosByText(doneLabel)?.any { it.text?.toString() == doneLabel } == true
+        }
+        val confirm = instrumentation.uiAutomation.rootInActiveWindow
+            .findAccessibilityNodeInfosByText(doneLabel).first { it.text?.toString() == doneLabel }
+        assertTrue(confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        await { activityValue { it.intervalPicker == null } }
+        assertEquals("03:45", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
+        assertEquals(225, SettingsStore(context).load().intervalSeconds)
     }
 
     @Test fun settingsFitAndSoundRowsStayFixedAcrossModesInBothOrientations() {
@@ -134,7 +241,7 @@ class TickAppTest {
                 if (soundPositions == null) soundPositions = positions
                 assertEquals("Sound rows moved in orientation $expected, mode $mode", soundPositions, positions)
                 scenario.onActivity { activity ->
-                    for (id in listOf(R.id.brand_header, R.id.limit_mode, R.id.interval_decrease,
+                    for (id in listOf(R.id.brand_header, R.id.limit_mode, R.id.interval_dial, R.id.interval, R.id.interval_decrease,
                         R.id.interval_increase, R.id.boundary_sound, R.id.sound, R.id.start_stop)) {
                         val view = activity.findViewById<View>(id)
                         val visible = android.graphics.Rect()
@@ -196,36 +303,45 @@ class TickAppTest {
 
     @Test fun steppersRespectBoundsSaveAndLockDuringPlayback() {
         scenario.onActivity { activity ->
-            val interval = activity.findViewById<EditText>(R.id.interval)
+            val interval = activity.findViewById<TextView>(R.id.interval)
             val count = activity.findViewById<EditText>(R.id.repeats)
             activity.findViewById<Button>(R.id.interval_increase).performClick()
             activity.findViewById<Button>(R.id.count_decrease).performClick()
+            assertEquals("00:11", interval.text.toString())
             assertEquals(TickSettings(11, 9), SettingsStore(context).load())
             assertEquals("01:39", activity.findViewById<TextView>(R.id.duration_preview).text.toString())
-            for ((field, decrease, increase) in listOf(
-                Triple(interval, R.id.interval_decrease, R.id.interval_increase),
-                Triple(count, R.id.count_decrease, R.id.count_increase))) {
-                field.setText("1")
-                activity.findViewById<Button>(decrease).performClick()
-                assertEquals("1", field.text.toString())
-                field.setText(Int.MAX_VALUE.toString())
-                activity.findViewById<Button>(increase).performClick()
-                assertEquals(Int.MAX_VALUE.toString(), field.text.toString())
-                field.setText("")
-                activity.findViewById<Button>(decrease).performClick()
-                assertEquals("1", field.text.toString())
-                assertNull(field.error)
-            }
+            activity.setIntervalSeconds(59)
+            activity.findViewById<Button>(R.id.interval_increase).performClick()
+            assertEquals("01:00", interval.text.toString())
+            activity.findViewById<Button>(R.id.interval_decrease).performClick()
+            assertEquals("00:59", interval.text.toString())
+            activity.setIntervalSeconds(1)
+            activity.findViewById<Button>(R.id.interval_decrease).performClick()
+            assertEquals("00:01", interval.text.toString())
+            activity.setIntervalSeconds(Int.MAX_VALUE)
+            activity.findViewById<Button>(R.id.interval_increase).performClick()
+            assertEquals(formatInterval(Int.MAX_VALUE), interval.text.toString())
+            count.setText("1")
+            activity.findViewById<Button>(R.id.count_decrease).performClick()
+            assertEquals("1", count.text.toString())
+            count.setText(Int.MAX_VALUE.toString())
+            activity.findViewById<Button>(R.id.count_increase).performClick()
+            assertEquals(Int.MAX_VALUE.toString(), count.text.toString())
+            count.setText("")
+            activity.findViewById<Button>(R.id.count_decrease).performClick()
+            assertEquals("1", count.text.toString())
+            assertNull(count.error)
         }
         configure(10, 9, true)
         selectSound(TickSound.NONE)
         click()
         await { currentState().phase == Phase.PLAYING }
-        for (id in listOf(R.id.interval_decrease, R.id.interval_increase, R.id.count_decrease, R.id.count_increase)) {
+        for (id in listOf(R.id.interval_dial, R.id.interval_decrease, R.id.interval_increase, R.id.count_decrease, R.id.count_increase)) {
             assertFalse(activityValue { it.findViewById<View>(id).isEnabled })
         }
         click()
         await { currentState().phase == Phase.STOPPED }
+        assertTrue(activityValue { it.findViewById<View>(R.id.interval_dial).isEnabled })
         assertTrue(activityValue { it.findViewById<View>(R.id.interval_increase).isEnabled })
         assertFalse(activityValue { it.findViewById<View>(R.id.count_increase).isEnabled })
     }
@@ -233,6 +349,8 @@ class TickAppTest {
     @Test fun durationPreviewFollowsValidEditsModesAndRestoration() {
         fun preview() = activityValue { it.findViewById<TextView>(R.id.duration_preview).text.toString() }
         assertEquals("01:40", preview())
+        configure(300, 10, false)
+        assertEquals("50:00", preview())
         configure(7, 13, false)
         assertEquals("01:31", preview())
         configureTime(2, 5)
@@ -241,8 +359,6 @@ class TickAppTest {
         assertEquals(context.getString(R.string.duration_invalid), preview())
         scenario.onActivity { it.findViewById<RadioGroup>(R.id.limit_mode).check(R.id.unlimited) }
         assertEquals(context.getString(R.string.no_time_limit), preview())
-        scenario.onActivity { it.findViewById<EditText>(R.id.interval).setText("") }
-        assertEquals(context.getString(R.string.duration_invalid), preview())
         configure(Int.MAX_VALUE, Int.MAX_VALUE, false)
         assertEquals(formatTimer(Int.MAX_VALUE.toLong() * Int.MAX_VALUE), preview())
         scenario.recreate()
@@ -253,12 +369,11 @@ class TickAppTest {
         configure(4, 17, false)
         scenario.onActivity {
             it.findViewById<EditText>(R.id.repeats).setText("0")
-            it.findViewById<EditText>(R.id.interval).setText("")
         }
         assertEquals(TickSettings(4, 17, false), SettingsStore(context).load())
         scenario.close()
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        assertEquals("4", activityValue { it.findViewById<EditText>(R.id.interval).text.toString() })
+        assertEquals("00:04", activityValue { it.findViewById<TextView>(R.id.interval).text.toString() })
         assertEquals("17", activityValue { it.findViewById<EditText>(R.id.repeats).text.toString() })
     }
 
@@ -268,12 +383,14 @@ class TickAppTest {
         await { currentState().phase == Phase.PLAYING }
         assertTrue(activityValue { it.findViewById<View>(R.id.playback_screen).isShown })
         assertFalse(activityValue { it.findViewById<View>(R.id.configuration_screen).isShown })
-        assertFalse(activityValue { it.findViewById<EditText>(R.id.interval).isEnabled })
+        assertFalse(activityValue { it.findViewById<View>(R.id.interval_dial).isEnabled })
+        assertFalse(activityValue { it.findViewById<TextView>(R.id.interval).isEnabled })
         assertFalse(activityValue { it.findViewById<RadioButton>(R.id.unlimited).isEnabled })
         await { currentState().phase == Phase.COMPLETE }
         assertEquals(3L, currentState().completed)
         assertFalse(activityValue { it.findViewById<View>(R.id.playback_error).isShown })
-        assertTrue(activityValue { it.findViewById<EditText>(R.id.interval).isEnabled })
+        assertTrue(activityValue { it.findViewById<View>(R.id.interval_dial).isEnabled })
+        assertTrue(activityValue { it.findViewById<TextView>(R.id.interval).isEnabled })
         assertTrue(activityValue { it.findViewById<View>(R.id.configuration_screen).isShown })
         assertReleased()
     }
@@ -297,7 +414,7 @@ class TickAppTest {
         await { activityValue { it.findViewById<Button>(R.id.stop).isShown } }
         assertTimerMatchesSession()
         assertEquals(startedAt, currentState().startedAtMillis)
-        assertFalse(activityValue { it.findViewById<EditText>(R.id.interval).isEnabled })
+        assertFalse(activityValue { it.findViewById<TextView>(R.id.interval).isEnabled })
         click()
         await { currentState().phase == Phase.STOPPED }
         assertReleased()
@@ -393,6 +510,8 @@ class TickAppTest {
         assertNull(channel.sound)
         assertFalse(channel.shouldVibrate())
         assertEquals(NotificationManager.IMPORTANCE_LOW, channel.importance)
+        val contentText = notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty()
+        assertTrue("Unexpected notification text: $contentText", contentText.contains("Interval: 00:01"))
         assertEquals(listOf("Pause", "Stop"), notification.actions.map { it.title.toString() })
         notification.actions.single { it.title == "Stop" }.actionIntent.send()
         await { currentState().phase == Phase.STOPPED }
@@ -1065,7 +1184,7 @@ class TickAppTest {
             await { currentState().phase == Phase.PAUSED }
             val paused = currentState()
             val displayed = displayedSeconds()
-            assertFalse(activityValue { it.findViewById<EditText>(R.id.interval).isEnabled })
+            assertFalse(activityValue { it.findViewById<TextView>(R.id.interval).isEnabled })
             assertEquals("Resume", activityValue { it.findViewById<Button>(R.id.pause_resume).text.toString() })
             assertTrue(shell("dumpsys activity service net.namekdev.moments/.TickService")
                 .contains("wakeLockHeld=false soundPoolLoaded=true engineRunning=true foreground=true"))
@@ -1219,7 +1338,7 @@ class TickAppTest {
 
     private fun configure(seconds: Int, count: Int, unlimited: Boolean) {
         scenario.onActivity {
-            it.findViewById<EditText>(R.id.interval).setText(seconds.toString())
+            it.setIntervalSeconds(seconds)
             it.findViewById<EditText>(R.id.repeats).setText(count.toString())
             it.findViewById<RadioGroup>(R.id.limit_mode).check(if (unlimited) R.id.unlimited else R.id.count_mode)
         }

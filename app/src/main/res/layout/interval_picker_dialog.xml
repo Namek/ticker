@@ -1,0 +1,85 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:background="@drawable/picker_background"
+    android:focusable="true" android:focusableInTouchMode="true"
+    android:defaultFocusHighlightEnabled="false">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="center_vertical"
+        android:paddingStart="24dp" android:paddingEnd="8dp"
+        android:paddingTop="14dp" android:paddingBottom="10dp">
+        <TextView android:id="@+id/interval_picker_title" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:text="@string/interval_title"
+            android:textSize="20sp" android:fontFamily="sans-serif-medium"
+            android:textColor="@color/ink" android:accessibilityHeading="true" tools:targetApi="28" />
+        <ImageButton android:id="@+id/interval_picker_close" android:layout_width="48dp" android:layout_height="48dp"
+            android:padding="14dp" android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:src="@drawable/ic_close" android:scaleType="centerInside"
+            android:contentDescription="@string/close_interval_picker" />
+    </LinearLayout>
+    <View android:layout_width="match_parent" android:layout_height="1dp"
+        android:background="@color/outline" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:gravity="center_horizontal"
+        android:paddingStart="24dp" android:paddingEnd="24dp"
+        android:paddingTop="@dimen/interval_picker_body_padding"
+        android:paddingBottom="@dimen/interval_picker_body_padding">
+        <TableLayout android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layoutDirection="ltr">
+            <TableRow>
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:gravity="center" android:paddingBottom="4dp"
+                    android:text="@string/minutes_label" android:textSize="13sp"
+                    android:fontFamily="sans-serif-medium" android:textColor="@color/muted" />
+                <Space android:layout_width="28dp" android:layout_height="0dp" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:gravity="center" android:paddingBottom="4dp"
+                    android:text="@string/seconds_label" android:textSize="13sp"
+                    android:fontFamily="sans-serif-medium" android:textColor="@color/muted" />
+            </TableRow>
+            <TableRow android:gravity="center_vertical">
+                <NumberPicker android:id="@+id/interval_minutes_picker"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:minWidth="88dp" android:theme="@style/IntervalNumberPicker"
+                    android:contentDescription="@string/minutes_label" />
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp"
+                    android:text="@string/time_separator" android:textSize="28sp"
+                    android:fontFamily="sans-serif-medium" android:textColor="@color/muted"
+                    android:importantForAccessibility="no" />
+                <NumberPicker android:id="@+id/interval_seconds_picker"
+                    android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:minWidth="88dp" android:theme="@style/IntervalNumberPicker"
+                    android:contentDescription="@string/seconds_label" />
+            </TableRow>
+        </TableLayout>
+        <TextView android:id="@+id/interval_picker_hint"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="8dp" android:gravity="center"
+            android:textSize="13sp" android:textColor="@color/muted"
+            android:accessibilityLiveRegion="polite" />
+    </LinearLayout>
+    <View android:layout_width="match_parent" android:layout_height="1dp"
+        android:background="@color/outline" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:gravity="end|center_vertical"
+        android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:paddingTop="10dp" android:paddingBottom="10dp"
+        tools:ignore="ButtonStyle">
+        <Button android:id="@+id/interval_picker_cancel"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:minWidth="72dp"
+            android:paddingStart="16dp" android:paddingEnd="16dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/picker_item_unselected"
+            android:stateListAnimator="@null"
+            android:textAllCaps="false" android:textSize="15sp" android:fontFamily="sans-serif-medium"
+            android:textColor="@color/muted" android:text="@string/cancel" />
+        <Button android:id="@+id/interval_picker_confirm" style="@style/ActionButton"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:minHeight="48dp" android:minWidth="84dp"
+            android:paddingStart="20dp" android:paddingEnd="20dp"
+            android:paddingTop="10dp" android:paddingBottom="10dp"
+            android:textSize="15sp" android:text="@string/done" />
+    </LinearLayout>
+</LinearLayout>

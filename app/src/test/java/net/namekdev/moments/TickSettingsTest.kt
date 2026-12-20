@@ -71,6 +71,34 @@ class TickSettingsTest {
         assertEquals(3L, time.copy(timeLimitSeconds = 3).intervalRemainingSeconds(0))
     }
 
+    @Test fun intervalPartsValidateBoundsWithoutOverflow() {
+        assertEquals(1, intervalSecondsFromParts(0, 1))
+        assertEquals(10, intervalSecondsFromParts(0, 10))
+        assertEquals(90, intervalSecondsFromParts(1, 30))
+        assertEquals(300, intervalSecondsFromParts(5, 0))
+        assertEquals(59_999, intervalSecondsFromParts(999, 59))
+        assertEquals(Int.MAX_VALUE, intervalSecondsFromParts(35_791_394, 7))
+        for ((minutes, seconds) in listOf(0 to 0, -1 to 10, 0 to -1, 0 to 60, 35_791_394 to 8)) {
+            assertNull("$minutes:$seconds", intervalSecondsFromParts(minutes, seconds))
+        }
+    }
+
+    @Test fun intervalFormattingAlwaysShowsMinutesAndSeconds() {
+        assertEquals("00:00", formatInterval(-1))
+        assertEquals("00:00", formatInterval(0))
+        assertEquals("00:01", formatInterval(1))
+        assertEquals("00:10", formatInterval(10))
+        assertEquals("00:59", formatInterval(59))
+        assertEquals("01:00", formatInterval(60))
+        assertEquals("01:30", formatInterval(90))
+        assertEquals("05:00", formatInterval(300))
+        assertEquals("59:59", formatInterval(3_599))
+        assertEquals("60:00", formatInterval(3_600))
+        assertEquals("90:30", formatInterval(5_430))
+        assertEquals("100:00", formatInterval(6_000))
+        assertEquals("35791394:07", formatInterval(Int.MAX_VALUE))
+    }
+
     @Test fun timerFormattingIsConciseAndNeverNegative() {
         assertEquals("00:00", formatTimer(-1))
         assertEquals("00:00", formatTimer(0))

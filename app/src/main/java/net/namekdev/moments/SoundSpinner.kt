@@ -50,7 +50,7 @@ class SoundSpinner(context: Context, attrs: AttributeSet) : Spinner(context, att
         onDismissPreview?.invoke()
 
         var pendingSelection = selectedItemPosition
-        val dialog = Dialog(context, R.style.SoundPickerDialog)
+        val dialog = Dialog(context, R.style.PickerDialog)
         dialog.setContentView(R.layout.sound_picker_dialog)
         dialog.findViewById<TextView>(R.id.picker_title).text = prompt ?: context.getString(R.string.app_name)
 

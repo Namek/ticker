@@ -79,6 +79,18 @@ fun timeLimitSeconds(minutes: String, seconds: String): Int? {
     return (m.toLong() * 60 + s).takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
 }
 
+fun intervalSecondsFromParts(minutes: Int, seconds: Int): Int? {
+    if (minutes < 0 || seconds !in 0..59) return null
+    return (minutes.toLong() * 60 + seconds).takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt()
+}
+
+fun formatInterval(seconds: Int): String {
+    val value = seconds.coerceAtLeast(0)
+    val minutes = (value / 60).toString().padStart(2, '0')
+    val remainder = (value % 60).toString().padStart(2, '0')
+    return "$minutes:$remainder"
+}
+
 fun formatTimer(seconds: Long): String {
     val value = seconds.coerceAtLeast(0)
     val minutes = (value / 60 % 60).toString().padStart(2, '0')

@@ -6,7 +6,8 @@
     <ScrollView android:id="@+id/configuration_screen" android:layout_width="match_parent" android:layout_height="match_parent"
         android:fillViewport="true" android:clipToPadding="false">
         <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="vertical" android:padding="@dimen/setup_padding" android:focusableInTouchMode="true">
+            android:orientation="vertical" android:padding="@dimen/setup_padding"
+            android:focusableInTouchMode="true" android:defaultFocusHighlightEnabled="false">
             <LinearLayout android:id="@+id/setup_header" android:layout_width="match_parent" android:layout_height="wrap_content"
                 android:orientation="vertical" android:gravity="center_vertical">
                 <LinearLayout android:id="@+id/brand_header" android:layout_width="match_parent" android:layout_height="wrap_content"
@@ -43,15 +44,21 @@
                 <FrameLayout android:id="@+id/interval_fields" android:layout_width="match_parent" android:layout_height="@dimen/dial_area_height">
                     <LinearLayout android:id="@+id/interval_dial" android:layout_width="@dimen/dial_size" android:layout_height="@dimen/dial_size"
                         android:layout_gravity="center" android:orientation="vertical" android:gravity="center"
-                        android:background="@drawable/interval_dial" android:padding="12dp">
+                        android:background="@drawable/interval_dial" android:clickable="true" android:focusable="true"
+                        android:paddingStart="18dp" android:paddingEnd="18dp" android:paddingTop="12dp" android:paddingBottom="12dp">
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:labelFor="@id/interval" android:text="@string/interval_title" android:textSize="12sp" android:textColor="@color/muted" />
-                        <EditText android:id="@+id/interval" style="@style/DialNumber"
+                            android:text="@string/interval_title" android:textSize="12sp" android:textColor="@color/muted"
+                            android:importantForAccessibility="no" />
+                        <TextView android:id="@+id/interval"
                             android:layout_width="match_parent" android:layout_height="wrap_content"
-                            android:textSize="@dimen/dial_number_size" android:contentDescription="@string/interval_label"
-                            android:imeOptions="actionNext" android:nextFocusForward="@id/repeats" android:importantForAutofill="no" />
+                            android:minHeight="48dp" android:gravity="center"
+                            android:fontFamily="sans-serif" android:fontFeatureSettings="tnum"
+                            android:textColor="@color/ink" android:textSize="@dimen/dial_number_size"
+                            android:textDirection="ltr" android:maxLines="1"
+                            tools:text="00:10" />
                         <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
-                            android:text="@string/seconds_unit" android:textSize="12sp" android:textColor="@color/muted" />
+                            android:text="@string/interval_unit" android:textSize="12sp" android:textColor="@color/muted"
+                            android:importantForAccessibility="no" />
                     </LinearLayout>
                     <Button android:id="@+id/interval_decrease" style="@style/Stepper"
                         android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="start|center_vertical"
