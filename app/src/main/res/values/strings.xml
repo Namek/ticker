@@ -27,6 +27,10 @@
     <string name="time_limit_help">The last interval ends when time is up.</string>
     <string name="interval_sound_label">Intervals</string>
     <string name="boundary_sound_label">Start / finish</string>
+    <string name="preview_interval_sound">Preview interval sound</string>
+    <string name="preview_boundary_sound">Preview start and finish sound</string>
+    <string name="close_sound_picker">Close sound list</string>
+    <string name="sound_selected">Selected</string>
     <string name="sound_none">No sound</string>
     <string name="sound_clock">Clock tick</string>
     <string name="sound_electric_clock">Electric wall clock</string>

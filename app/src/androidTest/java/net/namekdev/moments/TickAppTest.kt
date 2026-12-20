@@ -926,6 +926,7 @@ class TickAppTest {
                     }
                     val option = instrumentation.uiAutomation.rootInActiveWindow
                         .findAccessibilityNodeInfosByText(label).first { it.text?.toString() == label }
+                    if (attempt == 1) assertTrue("Current sound should be marked selected", option.isSelected)
                     assertTrue(option.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                     await { activityValue { it.preview.playing && it.preview.sound == sound } }
                     val saved = SettingsStore(context).load()
@@ -935,6 +936,35 @@ class TickAppTest {
                     await { activityValue { !it.preview.active } }
                 }
             }
+        }
+    }
+
+    @Test fun leftSoundIconsPreviewSelectedSoundWithoutOpeningPicker() {
+        scenario.onActivity {
+            it.findViewById<Spinner>(R.id.boundary_sound).setSelection(TickSound.GONG.ordinal)
+            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.KALIMBA.ordinal)
+        }
+        await { activityValue { it.preview.playing && it.preview.sound == TickSound.KALIMBA } }
+        scenario.onActivity { it.preview.stop() }
+        scenario.onActivity {
+            assertTrue(it.findViewById<View>(R.id.boundary_sound_preview).performClick())
+            assertTrue(it.preview.active)
+            assertEquals(TickSound.GONG, it.preview.sound)
+        }
+        await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
+        assertNull(instrumentation.uiAutomation.rootInActiveWindow
+            ?.findAccessibilityNodeInfosByText(context.getString(R.string.sound_gong))
+            ?.firstOrNull { it.isSelected })
+        scenario.onActivity {
+            assertTrue(it.findViewById<View>(R.id.sound_preview).performClick())
+            assertEquals(TickSound.KALIMBA, it.preview.sound)
+        }
+        await { activityValue { it.preview.playing && it.preview.sound == TickSound.KALIMBA } }
+        scenario.onActivity { it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.NONE.ordinal) }
+        scenario.onActivity {
+            assertTrue(it.findViewById<View>(R.id.sound_preview).alpha < 0.5f)
+            assertTrue(it.findViewById<View>(R.id.sound_preview).performClick())
+            assertFalse(it.preview.active)
         }
     }
 

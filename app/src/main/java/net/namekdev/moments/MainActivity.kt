@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         } else {
             if (state.active) {
                 preview.stop()
+                dismissSoundPickers()
                 state.settings?.let { showSettings(it) }
             } else dismissStopConfirmation()
             render()
@@ -142,6 +143,12 @@ class MainActivity : Activity() {
         }
         findViewById<View>(R.id.sound_fields).setOnClickListener { sound.performClick() }
         findViewById<View>(R.id.boundary_sound_fields).setOnClickListener { boundarySound.performClick() }
+        findViewById<View>(R.id.sound_preview).setOnClickListener {
+            if (!session.active && !startPending) preview.play(selectedSound())
+        }
+        findViewById<View>(R.id.boundary_sound_preview).setOnClickListener {
+            if (!session.active && !startPending) preview.play(selectedBoundarySound())
+        }
         button = findViewById(R.id.start_stop)
         error = findViewById(R.id.playback_error)
         elapsed = findViewById(R.id.elapsed)
@@ -188,6 +195,7 @@ class MainActivity : Activity() {
             selector.onSelection = { position ->
                 if (!updatingFields && !session.active && !startPending) {
                     saveSettings()
+                    updatePreviewButtons(true)
                     preview.play(TickSound.entries[position])
                 }
             }
@@ -291,6 +299,7 @@ class MainActivity : Activity() {
         timerHandler.removeCallbacks(timerTick)
         renderBackground(session.active || startPending)
         preview.stop()
+        dismissSoundPickers()
         // Keep the pending choice through rotation, without retaining the old window.
         stopDialog?.setOnDismissListener(null)
         stopDialog?.dismiss()
@@ -328,6 +337,23 @@ class MainActivity : Activity() {
                 stopDialog = null
             }
             .show()
+    }
+
+    private fun dismissSoundPickers() {
+        sound.dismissPicker()
+        boundarySound.dismissPicker()
+    }
+
+    private fun updatePreviewButtons(canEdit: Boolean) {
+        for ((buttonId, chosen) in listOf(
+            R.id.boundary_sound_preview to selectedBoundarySound(),
+            R.id.sound_preview to selectedSound(),
+        )) {
+            findViewById<View>(buttonId).apply {
+                isEnabled = canEdit
+                alpha = if (canEdit && chosen != TickSound.NONE) 1f else 0.4f
+            }
+        }
     }
 
     private fun dismissStopConfirmation() {
@@ -417,6 +443,7 @@ class MainActivity : Activity() {
         val limit = if (!unlimited.isChecked && mode == LimitMode.TIME) validateTime() else saved.timeLimitSeconds
         if (intervalSeconds == null || count == null || limit == null) return
         preview.stop()
+        dismissSoundPickers()
         saveSettings()
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(interval.windowToken, 0)
         startPending = true
@@ -495,6 +522,7 @@ class MainActivity : Activity() {
         boundarySound.isEnabled = canEdit
         findViewById<View>(R.id.sound_fields).isEnabled = canEdit
         findViewById<View>(R.id.boundary_sound_fields).isEnabled = canEdit
+        updatePreviewButtons(canEdit)
         updateDurationPreview()
         button.isEnabled = service != null
         stopButton.isEnabled = service != null && active
