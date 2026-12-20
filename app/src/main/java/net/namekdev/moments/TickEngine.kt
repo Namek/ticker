@@ -78,7 +78,11 @@ class TickEngine(
     private fun tick(first: Boolean = false) {
         val elapsed = (now() - startedAtMillis).coerceAtLeast(0)
         val remaining = settings.remainingSeconds(elapsed)
-        val sound = if (first || remaining == 0L) settings.boundarySound else settings.sound
+        val sound = when {
+            first -> settings.boundarySound
+            remaining == 0L -> settings.finishSound
+            else -> settings.sound
+        }
         if (!play(sound)) {
             stop()
             onFinished(false)

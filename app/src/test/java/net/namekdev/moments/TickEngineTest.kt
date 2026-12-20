@@ -60,15 +60,15 @@ class TickEngineTest {
         assertTrue(clock.jobs.isEmpty())
     }
 
-    @Test fun startAndFinishUseTheirOwnSoundInBothFiniteModes() {
+    @Test fun startIntervalsAndFinishUseTheirOwnSoundsInBothFiniteModes() {
         for (mode in LimitMode.entries) {
             val clock = Clock()
             clock.engine.start(TickSettings(2, 3, sound = TickSound.TEMPLE_BLOCK,
-                limitMode = mode, timeLimitSeconds = 5, boundarySound = TickSound.GONG))
+                limitMode = mode, timeLimitSeconds = 5, boundarySound = TickSound.CHIME, finishSound = TickSound.GONG))
             val end = if (mode == LimitMode.COUNT) 6_000L else 5_000L
             clock.advance(end)
             assertEquals(listOf(0L, 2_000L, 4_000L, end), clock.ticks)
-            assertEquals(listOf(TickSound.GONG, TickSound.TEMPLE_BLOCK, TickSound.TEMPLE_BLOCK, TickSound.GONG), clock.sounds)
+            assertEquals(listOf(TickSound.CHIME, TickSound.TEMPLE_BLOCK, TickSound.TEMPLE_BLOCK, TickSound.GONG), clock.sounds)
             clock.advance(end + TickSound.GONG.completionMillis - 1)
             assertTrue(clock.engine.running)
             clock.advance(end + TickSound.GONG.completionMillis)
@@ -78,16 +78,18 @@ class TickEngineTest {
 
     @Test fun oneIntervalHasOnlyStartAndFinishCues() {
         val clock = Clock()
-        clock.engine.start(TickSettings(1, 1, sound = TickSound.GONG, boundarySound = TickSound.BELL))
+        clock.engine.start(TickSettings(1, 1, sound = TickSound.TEMPLE_BLOCK, boundarySound = TickSound.BELL, finishSound = TickSound.GONG))
         clock.advance(1_000)
-        assertEquals(listOf(TickSound.BELL, TickSound.BELL), clock.sounds)
-        clock.advance(1_000 + TickSound.BELL.completionMillis)
+        assertEquals(listOf(TickSound.BELL, TickSound.GONG), clock.sounds)
+        clock.advance(1_000 + TickSound.GONG.completionMillis - 1)
+        assertTrue(clock.engine.running)
+        clock.advance(1_000 + TickSound.GONG.completionMillis)
         assertEquals(listOf(true), clock.finishes)
     }
 
-    @Test fun unlimitedUsesTheBoundarySoundOnlyAtStart() {
+    @Test fun unlimitedUsesStartAndIntervalSoundsAndNeverFinishSound() {
         val clock = Clock()
-        clock.engine.start(TickSettings(1, 1, true, sound = TickSound.NONE, boundarySound = TickSound.BELL))
+        clock.engine.start(TickSettings(1, 1, true, sound = TickSound.NONE, boundarySound = TickSound.BELL, finishSound = TickSound.GONG))
         clock.advance(3_000)
         assertEquals(listOf(TickSound.BELL, TickSound.NONE, TickSound.NONE, TickSound.NONE), clock.sounds)
         clock.engine.stop()
@@ -96,18 +98,18 @@ class TickEngineTest {
 
     @Test fun callbackPastTheDeadlinePlaysOnlyTheFinishSound() {
         val clock = Clock()
-        clock.engine.start(TickSettings(1, 3, sound = TickSound.GONG, boundarySound = TickSound.CLOCK))
+        clock.engine.start(TickSettings(1, 3, sound = TickSound.GONG, boundarySound = TickSound.BELL, finishSound = TickSound.CLOCK))
         clock.deliverLate(5_000)
-        assertEquals(listOf(TickSound.CLOCK, TickSound.CLOCK), clock.sounds)
+        assertEquals(listOf(TickSound.BELL, TickSound.CLOCK), clock.sounds)
         clock.advance(5_000 + TickSound.CLOCK.completionMillis)
         assertEquals(listOf(true), clock.finishes)
     }
 
     @Test fun silentFinishPreservesTheLastIntervalTailAcrossPause() {
         val clock = Clock()
-        clock.engine.start(TickSettings(1, 2, sound = TickSound.GONG, boundarySound = TickSound.NONE))
+        clock.engine.start(TickSettings(1, 2, sound = TickSound.GONG, boundarySound = TickSound.BELL, finishSound = TickSound.NONE))
         clock.advance(2_100)
-        assertEquals(listOf(TickSound.NONE, TickSound.GONG, TickSound.NONE), clock.sounds)
+        assertEquals(listOf(TickSound.BELL, TickSound.GONG, TickSound.NONE), clock.sounds)
         clock.engine.pause()
         clock.advance(12_100)
         clock.engine.resume()

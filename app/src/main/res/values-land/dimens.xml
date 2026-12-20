@@ -10,8 +10,8 @@
     <dimen name="interval_picker_text_size">22sp</dimen>
     <dimen name="interval_picker_body_padding">8dp</dimen>
     <dimen name="sound_row_padding">0dp</dimen>
-    <dimen name="limit_height">56dp</dimen>
-    <dimen name="duration_height">32dp</dimen>
+    <dimen name="limit_height">48dp</dimen>
+    <dimen name="duration_height">28dp</dimen>
     <dimen name="start_spacing">4dp</dimen>
     <dimen name="start_height">48dp</dimen>
     <dimen name="timer_size">72sp</dimen>

@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private lateinit var unlimited: RadioButton
     private lateinit var sound: SoundSpinner
     private lateinit var boundarySound: SoundSpinner
+    private lateinit var finishSound: SoundSpinner
     internal val preview by lazy {
         SoundPreview(applicationContext) { Toast.makeText(this, R.string.preview_error, Toast.LENGTH_SHORT).show() }
     }
@@ -151,9 +152,10 @@ class MainActivity : Activity() {
         unlimited = findViewById(R.id.unlimited)
         sound = findViewById(R.id.sound)
         boundarySound = findViewById(R.id.boundary_sound)
+        finishSound = findViewById(R.id.finish_sound)
         val selectedSoundLayout = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE &&
             resources.configuration.fontScale < 1.3f) R.layout.sound_item else R.layout.sound_selection
-        for (selector in listOf(sound, boundarySound)) {
+        for (selector in listOf(sound, boundarySound, finishSound)) {
             selector.adapter = ArrayAdapter(this, selectedSoundLayout,
                 TickSound.entries.map { getString(it.labelRes) }).apply {
                 setDropDownViewResource(R.layout.sound_item)
@@ -161,11 +163,15 @@ class MainActivity : Activity() {
         }
         findViewById<View>(R.id.sound_fields).setOnClickListener { sound.performClick() }
         findViewById<View>(R.id.boundary_sound_fields).setOnClickListener { boundarySound.performClick() }
+        findViewById<View>(R.id.finish_sound_fields).setOnClickListener { finishSound.performClick() }
         findViewById<View>(R.id.sound_preview).setOnClickListener {
             if (!session.active && !startPending) preview.play(selectedSound())
         }
         findViewById<View>(R.id.boundary_sound_preview).setOnClickListener {
             if (!session.active && !startPending) preview.play(selectedBoundarySound())
+        }
+        findViewById<View>(R.id.finish_sound_preview).setOnClickListener {
+            if (!session.active && !startPending && !unlimited.isChecked) preview.play(selectedFinishSound())
         }
         button = findViewById(R.id.start_stop)
         error = findViewById(R.id.playback_error)
@@ -217,7 +223,7 @@ class MainActivity : Activity() {
                 render()
             }
         }
-        for (selector in listOf(sound, boundarySound)) {
+        for (selector in listOf(sound, boundarySound, finishSound)) {
             selector.onSelection = { position ->
                 if (!updatingFields && !session.active && !startPending) {
                     saveSettings()
@@ -243,6 +249,7 @@ class MainActivity : Activity() {
         preview.onStateChanged = {
             sound.refreshPicker()
             boundarySound.refreshPicker()
+            finishSound.refreshPicker()
         }
         button.setOnClickListener { if (!session.active && !startPending) startPlayback() }
         stopButton.setOnClickListener { showStopConfirmation() }
@@ -290,13 +297,13 @@ class MainActivity : Activity() {
                     marginStart = if (id == R.id.settings_details) (24 * density).toInt() else 0
                 }
             }
-            for (id in listOf(R.id.sound_fields, R.id.boundary_sound_fields)) {
+            for (id in listOf(R.id.sound_fields, R.id.boundary_sound_fields, R.id.finish_sound_fields)) {
                 val fields = (findViewById<LinearLayout>(id).getChildAt(1) as FrameLayout)
                 fields.getChildAt(0).layoutParams = FrameLayout.LayoutParams(
-                    (92 * density).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
+                    (72 * density).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
                 fields.getChildAt(1).layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = (92 * density).toInt()
+                    marginStart = (72 * density).toInt()
                 }
             }
             val playbackHeader = findViewById<LinearLayout>(R.id.playback_header)
@@ -486,18 +493,23 @@ class MainActivity : Activity() {
     private fun dismissSoundPickers() {
         sound.dismissPicker(cancelPreview = false)
         boundarySound.dismissPicker(cancelPreview = false)
+        finishSound.dismissPicker(cancelPreview = false)
     }
 
     private fun updatePreviewButtons(canEdit: Boolean) {
-        for ((buttonId, chosen) in listOf(
-            R.id.boundary_sound_preview to selectedBoundarySound(),
-            R.id.sound_preview to selectedSound(),
-        )) {
+        fun applyState(buttonId: Int, chosen: TickSound, editable: Boolean, rowDimmed: Boolean) {
             findViewById<View>(buttonId).apply {
-                isEnabled = canEdit
-                alpha = if (canEdit && chosen != TickSound.NONE) 1f else 0.4f
+                isEnabled = editable
+                alpha = when {
+                    rowDimmed -> 1f // Parent row already dims evenly to 0.45f in Unlimited mode.
+                    editable && chosen != TickSound.NONE -> 1f
+                    else -> 0.4f
+                }
             }
         }
+        applyState(R.id.boundary_sound_preview, selectedBoundarySound(), canEdit, rowDimmed = false)
+        applyState(R.id.sound_preview, selectedSound(), canEdit, rowDimmed = false)
+        applyState(R.id.finish_sound_preview, selectedFinishSound(), canEdit && !unlimited.isChecked, rowDimmed = unlimited.isChecked)
     }
 
     private fun dismissStopConfirmation() {
@@ -543,12 +555,13 @@ class MainActivity : Activity() {
         })
         if (sound.selectedItemPosition != settings.sound.ordinal) sound.setSelection(settings.sound.ordinal)
         if (boundarySound.selectedItemPosition != settings.boundarySound.ordinal) boundarySound.setSelection(settings.boundarySound.ordinal)
+        if (finishSound.selectedItemPosition != settings.finishSound.ordinal) finishSound.setSelection(settings.finishSound.ordinal)
         updatingFields = false
     }
 
     private fun saveSettings() {
         store.saveValid(intervalSeconds, repeats.text.toString(), unlimited.isChecked, selectedSound(),
-            selectedMode(), minutes.text.toString(), seconds.text.toString(), selectedBoundarySound())
+            selectedMode(), minutes.text.toString(), seconds.text.toString(), selectedBoundarySound(), selectedFinishSound())
         updateDurationPreview()
     }
 
@@ -566,6 +579,7 @@ class MainActivity : Activity() {
 
     private fun selectedSound() = TickSound.entries[sound.selectedItemPosition]
     private fun selectedBoundarySound() = TickSound.entries[boundarySound.selectedItemPosition]
+    private fun selectedFinishSound() = TickSound.entries[finishSound.selectedItemPosition]
     private fun selectedMode() = when (limitMode.checkedRadioButtonId) {
         R.id.time_mode -> LimitMode.TIME
         R.id.count_mode -> LimitMode.COUNT
@@ -614,8 +628,9 @@ class MainActivity : Activity() {
         startPending = true
         val selectedSound = selectedSound()
         val selectedBoundarySound = selectedBoundarySound()
+        val selectedFinishSound = selectedFinishSound()
         session = SessionState(Phase.LOADING, settings = TickSettings(intervalSeconds, count, unlimited.isChecked,
-            selectedSound, mode, limit, selectedBoundarySound))
+            selectedSound, mode, limit, selectedBoundarySound, selectedFinishSound))
         syncDisplayOptions()
         render()
         try {
@@ -625,6 +640,7 @@ class MainActivity : Activity() {
                 .putExtra(TickService.EXTRA_UNLIMITED, unlimited.isChecked)
                 .putExtra(TickService.EXTRA_SOUND, selectedSound.id)
                 .putExtra(TickService.EXTRA_BOUNDARY_SOUND, selectedBoundarySound.id)
+                .putExtra(TickService.EXTRA_FINISH_SOUND, selectedFinishSound.id)
                 .putExtra(TickService.EXTRA_TIME_MODE, mode == LimitMode.TIME)
                 .putExtra(TickService.EXTRA_TIME_LIMIT, limit))
         } catch (_: RuntimeException) {
@@ -705,8 +721,14 @@ class MainActivity : Activity() {
         }
         sound.isEnabled = canEdit
         boundarySound.isEnabled = canEdit
+        val finishEditable = canEdit && !unlimited.isChecked
+        finishSound.isEnabled = finishEditable
         findViewById<View>(R.id.sound_fields).isEnabled = canEdit
         findViewById<View>(R.id.boundary_sound_fields).isEnabled = canEdit
+        findViewById<View>(R.id.finish_sound_fields).apply {
+            isEnabled = finishEditable
+            alpha = if (unlimited.isChecked) 0.45f else 1f
+        }
         updatePreviewButtons(canEdit)
         updateDurationPreview()
         button.isEnabled = service != null

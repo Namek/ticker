@@ -186,8 +186,13 @@ class TickService : Service() {
         if (interval <= 0 || repeats <= 0 || timeLimit <= 0) return null
         val sound = TickSound.fromId(intent.getStringExtra(EXTRA_SOUND))
         val boundarySound = TickSound.fromId(intent.getStringExtra(EXTRA_BOUNDARY_SOUND) ?: intent.getStringExtra(EXTRA_SOUND))
+        val finishSound = TickSound.fromId(
+            intent.getStringExtra(EXTRA_FINISH_SOUND)
+                ?: intent.getStringExtra(EXTRA_BOUNDARY_SOUND)
+                ?: intent.getStringExtra(EXTRA_SOUND),
+        )
         val limitMode = if (intent.getBooleanExtra(EXTRA_TIME_MODE, false)) LimitMode.TIME else LimitMode.COUNT
-        return TickSettings(interval, repeats, intent.getBooleanExtra(EXTRA_UNLIMITED, false), sound, limitMode, timeLimit, boundarySound)
+        return TickSettings(interval, repeats, intent.getBooleanExtra(EXTRA_UNLIMITED, false), sound, limitMode, timeLimit, boundarySound, finishSound)
     }
 
     private fun startForegroundPlayback(immediate: Boolean = true) {
@@ -259,7 +264,11 @@ class TickService : Service() {
         try {
             startForegroundPlayback()
             acquireWakeLock()
-            val sounds = setOf(settings.sound, settings.boundarySound) - TickSound.NONE
+            val sounds = buildSet {
+                add(settings.sound)
+                add(settings.boundarySound)
+                if (!settings.unlimited) add(settings.finishSound)
+            } - TickSound.NONE
             if (sounds.isEmpty()) {
                 startEngine(settings)
                 return
@@ -418,7 +427,7 @@ class TickService : Service() {
         writer.println("phase=${state.phase} completed=${state.completed} interval=${state.settings?.intervalSeconds} sound=${state.settings?.sound?.id} limitMode=${state.settings?.limitMode} timeLimit=${state.settings?.timeLimitSeconds}")
         writer.println("wakeLockHeld=${wakeLock?.isHeld == true} soundPoolLoaded=${pool != null} engineRunning=${engine.running} foreground=$foreground")
         writer.println("paused=${state.phase == Phase.PAUSED} elapsedMillis=${state.elapsedMillis(SystemClock.elapsedRealtime())} alarmScheduled=${scheduler.alarmScheduled}")
-        writer.println("boundarySound=${state.settings?.boundarySound?.id} loadedSounds=${soundIds.keys.joinToString { it.id }}")
+        writer.println("boundarySound=${state.settings?.boundarySound?.id} finishSound=${state.settings?.finishSound?.id} loadedSounds=${soundIds.keys.joinToString { it.id }}")
     }
 
     companion object {
@@ -436,6 +445,7 @@ class TickService : Service() {
         const val EXTRA_UNLIMITED = "unlimited"
         const val EXTRA_SOUND = "sound"
         const val EXTRA_BOUNDARY_SOUND = "boundary_sound"
+        const val EXTRA_FINISH_SOUND = "finish_sound"
         const val EXTRA_TIME_MODE = "time_mode"
         const val EXTRA_TIME_LIMIT = "time_limit"
         const val NOTIFICATION_ID = 1

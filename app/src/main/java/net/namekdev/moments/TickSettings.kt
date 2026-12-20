@@ -38,6 +38,7 @@ data class TickSettings(
     val limitMode: LimitMode = LimitMode.COUNT,
     val timeLimitSeconds: Int = 600,
     val boundarySound: TickSound = sound,
+    val finishSound: TickSound = boundarySound,
 ) {
     init {
         require(intervalSeconds > 0 && repeatCount > 0 && timeLimitSeconds > 0)

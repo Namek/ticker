@@ -38,9 +38,11 @@
     <string name="unlimited_help">No limit. Stop whenever you like.</string>
     <string name="time_limit_help">The last interval ends when time is up.</string>
     <string name="interval_sound_label">Intervals</string>
-    <string name="boundary_sound_label">Start / finish</string>
+    <string name="boundary_sound_label">Start</string>
+    <string name="finish_sound_label">Finish</string>
     <string name="preview_interval_sound">Preview interval sound</string>
-    <string name="preview_boundary_sound">Preview start and finish sound</string>
+    <string name="preview_boundary_sound">Preview start sound</string>
+    <string name="preview_finish_sound">Preview finish sound</string>
     <string name="close_sound_picker">Close sound list</string>
     <string name="sound_selected">Selected</string>
     <string name="cancel">Cancel</string>
