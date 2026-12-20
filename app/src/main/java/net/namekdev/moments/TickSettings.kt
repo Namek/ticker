@@ -4,14 +4,21 @@ const val INTERVAL_FLASH_MILLIS = 300L
 
 enum class TickSound(val id: String, val labelRes: Int, val audioRes: Int, val durationMillis: Long) {
     NONE("none", R.string.sound_none, 0, 0),
-    CLOCK("tick", R.string.sound_clock, R.raw.tick, 300),
-    ELECTRIC_CLOCK("electric_clock", R.string.sound_electric_clock, R.raw.electric_clock, 150),
-    GONG("gong", R.string.sound_gong, R.raw.gong, 3_000),
-    BOWL("bowl", R.string.sound_bowl, R.raw.bowl, 3_000),
-    BELL("bell", R.string.sound_bell, R.raw.bell, 2_000),
-    LOW_BELL("low_bell", R.string.sound_low_bell, R.raw.low_bell, 3_000),
-    TEMPLE_BLOCK("temple_block", R.string.sound_temple_block, R.raw.temple_block, 300),
-    TINGSHA("tingsha", R.string.sound_tingsha, R.raw.tingsha, 2_500);
+    CLOCK("tick", R.string.sound_clock, R.raw.tick, 220),
+    ELECTRIC_CLOCK("electric_clock", R.string.sound_electric_clock, R.raw.electric_clock, 140),
+    TEMPLE_BLOCK("temple_block", R.string.sound_temple_block, R.raw.temple_block, 280),
+    WOOD_BLOCK("wood_block", R.string.sound_wood_block, R.raw.wood_block, 220),
+    WATER_DROP("water_drop", R.string.sound_water_drop, R.raw.water_drop, 260),
+    SOFT_DRUM("soft_drum", R.string.sound_soft_drum, R.raw.soft_drum, 1_200),
+    KALIMBA("kalimba", R.string.sound_kalimba, R.raw.kalimba, 1_500),
+    TRIANGLE("triangle", R.string.sound_triangle, R.raw.triangle, 1_400),
+    TONGUE_DRUM("tongue_drum", R.string.sound_tongue_drum, R.raw.tongue_drum, 2_500),
+    CHIME("chime", R.string.sound_chime, R.raw.chime, 3_800),
+    BELL("bell", R.string.sound_bell, R.raw.bell, 3_500),
+    LOW_BELL("low_bell", R.string.sound_low_bell, R.raw.low_bell, 4_000),
+    TINGSHA("tingsha", R.string.sound_tingsha, R.raw.tingsha, 2_900),
+    BOWL("bowl", R.string.sound_bowl, R.raw.bowl, 4_000),
+    GONG("gong", R.string.sound_gong, R.raw.gong, 4_000);
 
     // Silent sessions still leave the final flash visible. Audio also needs an output drain margin.
     val completionMillis: Long get() = if (this == NONE) INTERVAL_FLASH_MILLIS else durationMillis + 200L

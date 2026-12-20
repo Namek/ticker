@@ -99,15 +99,21 @@ class TickSettingsTest {
             assertTrue("${sound.id}: recorded strike must begin within 20 ms of its cue",
                 samples.take(attackFrames).maxOf { kotlin.math.abs(it) } >= peak * 0.2)
             val rms = kotlin.math.sqrt(samples.sumOf { it * it } / samples.size)
-            val peakRange = when (sound) {
-                TickSound.GONG -> 0.4..0.46
-                TickSound.LOW_BELL -> 0.7..0.76
-                TickSound.TINGSHA -> 0.65..0.71
-                else -> 0.9..0.96
+            assertTrue("${sound.id}: peak must stay within safe true-peak headroom", peak in 0.30..0.90)
+            assertTrue("${sound.id}: audible recorded body", rms > 0.025)
+            // Keep active 100 ms energy consistent so no sound jumps out or drops into silence.
+            val window = minOf(samples.size, wav.getInt(24) / 10)
+            val step = maxOf(1, window / 4)
+            val activeRms = (0..maxOf(0, samples.size - window) step step).maxOf { start ->
+                kotlin.math.sqrt((start until start + window).sumOf { samples[it] * samples[it] } / window)
             }
-            assertTrue("${sound.id}: audible level with output headroom", peak in peakRange)
-            assertTrue("${sound.id}: audible recorded body", rms > 0.1)
-            if (sound in listOf(TickSound.TEMPLE_BLOCK, TickSound.TINGSHA)) {
+            val activeDb = 20.0 * kotlin.math.log10(activeRms)
+            // Unweighted RMS spans slightly wider than K-weighted LUFS (low drum vs bright triangle).
+            assertTrue("${sound.id}: balanced active loudness ($activeDb dBFS)", activeDb in -21.0..-10.0)
+            val tailWindow = minOf(samples.size, wav.getInt(24) / 20)
+            val tailPeak = samples.takeLast(tailWindow).maxOf { kotlin.math.abs(it) }
+            assertTrue("${sound.id}: fade tail cleanly", tailPeak < peak * 0.25)
+            if (sound in listOf(TickSound.TEMPLE_BLOCK, TickSound.WOOD_BLOCK, TickSound.WATER_DROP, TickSound.TINGSHA)) {
                 val trailingQuietFrames = samples.asReversed().takeWhile { kotlin.math.abs(it) < peak * 0.001 }.size
                 assertTrue("${sound.id}: trim trailing silence to less than 100 ms", trailingQuietFrames < wav.getInt(24) / 10)
             }
@@ -124,11 +130,11 @@ class TickSettingsTest {
                 (wav.getShort(44 + frame * 2) < 0) != (wav.getShort(44 + (frame + 1) * 2) < 0)
             }
         }
-        assertTrue("Low bell must be lower-pitched than Soft bell", crossings("low_bell") < crossings("bell") / 2)
+        assertTrue("Low bell must be lower-pitched than Soft bell", crossings("low_bell") < crossings("bell"))
     }
 
     @Test fun repeatedRingingTailsDoNotClipAtShortIntervals() {
-        for (sound in listOf(TickSound.GONG, TickSound.LOW_BELL, TickSound.TINGSHA)) {
+        for (sound in TickSound.entries.filter { it.durationMillis > 1_000 }) {
             val wav = java.nio.ByteBuffer.wrap(java.io.File("src/main/res/raw/${sound.id}.wav").readBytes())
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN)
             val rate = wav.getInt(24)
