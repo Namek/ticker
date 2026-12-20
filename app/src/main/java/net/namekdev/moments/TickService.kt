@@ -1,12 +1,16 @@
 package net.namekdev.moments
 
 import android.annotation.SuppressLint
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.SoundPool
@@ -19,6 +23,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import java.io.FileDescriptor
 import java.io.PrintWriter
+import java.security.SecureRandom
 
 enum class Phase { READY, LOADING, PLAYING, PAUSED, COMPLETE, STOPPED, FAILED }
 
@@ -46,17 +51,40 @@ class TickService : Service() {
         private set
     private val listeners = mutableSetOf<(SessionState) -> Unit>()
     private val handler = Handler(Looper.getMainLooper())
+    private val serviceInstanceId = SecureRandom().nextLong()
     private var pool: SoundPool? = null
     private val soundIds = mutableMapOf<TickSound, Int>()
     private val pendingSoundIds = mutableSetOf<Int>()
     private var wakeLock: PowerManager.WakeLock? = null
     private var foreground = false
+    private var alarmReceiverRegistered = false
     private var lastStartId = 0
     private val loadTimeout = Runnable { finish(Phase.FAILED) }
+    private val alarmReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context, intent: Intent) {
+            if (intent.action != ACTION_ALARM) return
+            if (!intent.hasExtra(EXTRA_ALARM_INSTANCE) ||
+                intent.getLongExtra(EXTRA_ALARM_INSTANCE, 0L) != serviceInstanceId
+            ) return
+            if (!intent.hasExtra(EXTRA_ALARM_GENERATION)) return
+            scheduler.onAlarm(intent.getLongExtra(EXTRA_ALARM_GENERATION, -1L))
+        }
+    }
+    private val scheduler = CueScheduler(
+        now = SystemClock::elapsedRealtime,
+        postDelayed = { delay, runnable -> handler.postDelayed(runnable, delay) },
+        removeCallbacks = handler::removeCallbacks,
+        canScheduleAlarm = ::canScheduleExactAlarms,
+        setExactAlarm = ::setExactAlarm,
+        cancelAlarm = ::cancelAlarm,
+        acquireWakeLock = ::acquireWakeLock,
+        releaseWakeLock = ::releaseWakeLock,
+        wakeHoldUntilMillis = ::audioEndsAtMillis,
+    )
     private val engine = TickEngine(
         now = SystemClock::elapsedRealtime,
-        schedule = { delay, action -> handler.postDelayed(action, delay) },
-        cancelScheduled = { handler.removeCallbacksAndMessages(null) },
+        schedule = scheduler::schedule,
+        cancelScheduled = scheduler::cancel,
         play = { sound ->
             if (sound == TickSound.NONE) true else try {
                 (pool?.play(soundIds[sound] ?: 0, 1f, 1f, 1, 0, 1f) ?: 0) != 0
@@ -71,8 +99,20 @@ class TickService : Service() {
         onFinished = { success -> finish(if (success) Phase.COMPLETE else Phase.FAILED) },
     )
 
+    private fun audioEndsAtMillis(): Long = engine.audioEndsAtMillis
+
+    internal fun setAlarmTimingForTest(
+        thresholdMillis: Long = CueScheduler.ALARM_THRESHOLD_MILLIS,
+        leadMillis: Long = CueScheduler.ALARM_LEAD_MILLIS,
+    ) {
+        scheduler.alarmThresholdMillis = thresholdMillis
+        scheduler.alarmLeadMillis = leadMillis
+    }
+
     override fun onCreate() {
         super.onCreate()
+        cancelAlarm()
+        registerAlarmReceiver()
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL_ID, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW).apply {
                 setSound(null, null)
@@ -80,6 +120,17 @@ class TickService : Service() {
                 setShowBadge(false)
             },
         )
+    }
+
+    @SuppressLint("UnspecifiedRegisterReceiverFlag") // API 33+ passes RECEIVER_NOT_EXPORTED; API 26-32 lacks the flag overload and validates a random per-instance token.
+    private fun registerAlarmReceiver() {
+        val filter = IntentFilter(ACTION_ALARM)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(alarmReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(alarmReceiver, filter)
+        }
+        alarmReceiverRegistered = true
     }
 
     override fun onBind(intent: Intent): IBinder = LocalBinder()
@@ -97,17 +148,24 @@ class TickService : Service() {
         lastStartId = startId
         when (intent?.action) {
             ACTION_START -> {
-                if (!state.active) {
-                    val interval = intent.getIntExtra(EXTRA_INTERVAL, 0)
-                    val repeats = intent.getIntExtra(EXTRA_REPEATS, 0)
-                    val timeLimit = intent.getIntExtra(EXTRA_TIME_LIMIT, 600)
-                    if (interval > 0 && repeats > 0 && timeLimit > 0) {
-                        begin(TickSettings(interval, repeats, intent.getBooleanExtra(EXTRA_UNLIMITED, false),
-                            TickSound.fromId(intent.getStringExtra(EXTRA_SOUND)),
-                            if (intent.getBooleanExtra(EXTRA_TIME_MODE, false)) LimitMode.TIME else LimitMode.COUNT,
-                            timeLimit,
-                            TickSound.fromId(intent.getStringExtra(EXTRA_BOUNDARY_SOUND) ?: intent.getStringExtra(EXTRA_SOUND))))
+                if (state.active) {
+                    // Satisfy a raced startForegroundService() without disrupting the active session.
+                    try {
+                        startForegroundPlayback()
+                    } catch (_: RuntimeException) {
+                        if (!foreground) finish(Phase.FAILED)
+                    }
+                } else {
+                    val settings = parseStartSettings(intent)
+                    if (settings != null) {
+                        begin(settings)
                     } else {
+                        // Fulfill startForegroundService()'s contract before stopping on Android 12+.
+                        try {
+                            startForegroundPlayback(immediate = false)
+                        } catch (_: RuntimeException) {
+                            // Proceeding to fail and release.
+                        }
                         finish(Phase.FAILED)
                     }
                 }
@@ -121,21 +179,86 @@ class TickService : Service() {
         return START_NOT_STICKY
     }
 
-    @SuppressLint("WakelockTimeout") // Active playback owns this lock until Pause/finish/onDestroy.
+    private fun parseStartSettings(intent: Intent): TickSettings? {
+        val interval = intent.getIntExtra(EXTRA_INTERVAL, 0)
+        val repeats = intent.getIntExtra(EXTRA_REPEATS, 0)
+        val timeLimit = intent.getIntExtra(EXTRA_TIME_LIMIT, 600)
+        if (interval <= 0 || repeats <= 0 || timeLimit <= 0) return null
+        val sound = TickSound.fromId(intent.getStringExtra(EXTRA_SOUND))
+        val boundarySound = TickSound.fromId(intent.getStringExtra(EXTRA_BOUNDARY_SOUND) ?: intent.getStringExtra(EXTRA_SOUND))
+        val limitMode = if (intent.getBooleanExtra(EXTRA_TIME_MODE, false)) LimitMode.TIME else LimitMode.COUNT
+        return TickSettings(interval, repeats, intent.getBooleanExtra(EXTRA_UNLIMITED, false), sound, limitMode, timeLimit, boundarySound)
+    }
+
+    private fun startForegroundPlayback(immediate: Boolean = true) {
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification(immediate), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notification(immediate))
+        }
+        foreground = true
+    }
+
+    @SuppressLint("WakelockTimeout") // Held only during loading, short cues, active audio tails, and pre-cue handoffs; released between long cues, on Pause, and on finish/onDestroy.
+    private fun acquireWakeLock() {
+        val lock = wakeLock ?: getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, WAKE_LOCK_TAG).apply {
+                setReferenceCounted(false)
+                wakeLock = this
+            }
+        if (!lock.isHeld) lock.acquire()
+    }
+
+    private fun releaseWakeLock() {
+        wakeLock?.let { if (it.isHeld) it.release() }
+    }
+
+    private fun canScheduleExactAlarms(): Boolean =
+        Build.VERSION.SDK_INT < 31 || getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+
+    private fun setExactAlarm(triggerAtMillis: Long, generation: Long): Boolean {
+        val manager = getSystemService(AlarmManager::class.java)
+        if (Build.VERSION.SDK_INT >= 31 && !manager.canScheduleExactAlarms()) return false
+        return try {
+            manager.setExactAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerAtMillis,
+                alarmPendingIntent(generation),
+            )
+            true
+        } catch (_: SecurityException) {
+            false
+        } catch (_: RuntimeException) {
+            false
+        }
+    }
+
+    private fun cancelAlarm() {
+        val existing = PendingIntent.getBroadcast(
+            this,
+            ALARM_REQUEST_CODE,
+            Intent(ACTION_ALARM).setPackage(packageName),
+            PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+        ) ?: return
+        getSystemService(AlarmManager::class.java).cancel(existing)
+        existing.cancel()
+    }
+
+    private fun alarmPendingIntent(generation: Long): PendingIntent = PendingIntent.getBroadcast(
+        this,
+        ALARM_REQUEST_CODE,
+        Intent(ACTION_ALARM)
+            .setPackage(packageName)
+            .putExtra(EXTRA_ALARM_INSTANCE, serviceInstanceId)
+            .putExtra(EXTRA_ALARM_GENERATION, generation),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
     private fun begin(settings: TickSettings) {
         publish(SessionState(Phase.LOADING, settings = settings))
         try {
-            if (Build.VERSION.SDK_INT >= 29) {
-                startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
-            } else {
-                startForeground(NOTIFICATION_ID, notification())
-            }
-            foreground = true
-            wakeLock = getSystemService(PowerManager::class.java)
-                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Tick:playback").apply {
-                    setReferenceCounted(false)
-                    acquire()
-                }
+            startForegroundPlayback()
+            acquireWakeLock()
             val sounds = setOf(settings.sound, settings.boundarySound) - TickSound.NONE
             if (sounds.isEmpty()) {
                 startEngine(settings)
@@ -187,7 +310,7 @@ class TickService : Service() {
         try {
             engine.pause()
             pool?.autoPause()
-            wakeLock?.let { if (it.isHeld) it.release() }
+            releaseWakeLock()
             publish(state.copy(phase = Phase.PAUSED, pausedAtMillis = engine.pausedAtMillis, lastIntervalAtMillis = null))
             updateNotification()
         } catch (_: RuntimeException) {
@@ -195,11 +318,9 @@ class TickService : Service() {
         }
     }
 
-    @SuppressLint("WakelockTimeout") // Reacquire only for resumed playback; Pause/finish release it.
     private fun resume() {
         if (state.phase != Phase.PAUSED) return
         try {
-            wakeLock?.acquire()
             pool?.autoResume()
             engine.resume()
             publish(state.copy(phase = Phase.PLAYING, startedAtMillis = engine.startedAtMillis, pausedAtMillis = null))
@@ -217,13 +338,14 @@ class TickService : Service() {
     }
 
     private fun releasePlayback() {
+        handler.removeCallbacks(loadTimeout)
         engine.stop()
         pool?.setOnLoadCompleteListener(null)
         pool?.release()
         pool = null
         soundIds.clear()
         pendingSoundIds.clear()
-        wakeLock?.let { if (it.isHeld) it.release() }
+        releaseWakeLock()
         wakeLock = null
         if (foreground) stopForeground(STOP_FOREGROUND_REMOVE)
         foreground = false
@@ -240,7 +362,7 @@ class TickService : Service() {
         if (foreground && manager.areNotificationsEnabled()) manager.notify(NOTIFICATION_ID, notification())
     }
 
-    private fun notification(): Notification {
+    private fun notification(immediate: Boolean = true): Notification {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -273,7 +395,9 @@ class TickService : Service() {
             .setShowWhen(false)
             .apply {
                 if (Build.VERSION.SDK_INT >= 31) {
-                    setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+                    setForegroundServiceBehavior(
+                        if (immediate) Notification.FOREGROUND_SERVICE_IMMEDIATE else Notification.FOREGROUND_SERVICE_DEFERRED,
+                    )
                 }
             }
             .build()
@@ -281,6 +405,11 @@ class TickService : Service() {
 
     override fun onDestroy() {
         releasePlayback()
+        cancelAlarm()
+        if (alarmReceiverRegistered) {
+            unregisterReceiver(alarmReceiver)
+            alarmReceiverRegistered = false
+        }
         listeners.clear()
         super.onDestroy()
     }
@@ -288,7 +417,7 @@ class TickService : Service() {
     override fun dump(fd: FileDescriptor?, writer: PrintWriter, args: Array<out String>?) {
         writer.println("phase=${state.phase} completed=${state.completed} interval=${state.settings?.intervalSeconds} sound=${state.settings?.sound?.id} limitMode=${state.settings?.limitMode} timeLimit=${state.settings?.timeLimitSeconds}")
         writer.println("wakeLockHeld=${wakeLock?.isHeld == true} soundPoolLoaded=${pool != null} engineRunning=${engine.running} foreground=$foreground")
-        writer.println("paused=${state.phase == Phase.PAUSED} elapsedMillis=${state.elapsedMillis(SystemClock.elapsedRealtime())}")
+        writer.println("paused=${state.phase == Phase.PAUSED} elapsedMillis=${state.elapsedMillis(SystemClock.elapsedRealtime())} alarmScheduled=${scheduler.alarmScheduled}")
         writer.println("boundarySound=${state.settings?.boundarySound?.id} loadedSounds=${soundIds.keys.joinToString { it.id }}")
     }
 
@@ -297,6 +426,11 @@ class TickService : Service() {
         const val ACTION_STOP = "net.namekdev.moments.STOP"
         const val ACTION_PAUSE = "net.namekdev.moments.PAUSE"
         const val ACTION_RESUME = "net.namekdev.moments.RESUME"
+        private const val ACTION_ALARM = "net.namekdev.moments.ALARM"
+        private const val EXTRA_ALARM_INSTANCE = "alarm_instance"
+        private const val EXTRA_ALARM_GENERATION = "alarm_generation"
+        private const val ALARM_REQUEST_CODE = 3
+        private const val WAKE_LOCK_TAG = "Tick:playback"
         const val EXTRA_INTERVAL = "interval"
         const val EXTRA_REPEATS = "repeats"
         const val EXTRA_UNLIMITED = "unlimited"

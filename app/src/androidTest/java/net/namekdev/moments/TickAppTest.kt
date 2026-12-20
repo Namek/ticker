@@ -806,6 +806,119 @@ class TickAppTest {
         assertReleased()
     }
 
+    @Test fun invalidAndRacedStartForegroundServiceCommandsDoNotCrashOrLeak() {
+        // Real startForegroundService() with invalid extras must satisfy the FGS contract before stopping.
+        context.startForegroundService(startIntent(0, -1, false))
+        await { currentState().phase == Phase.FAILED }
+        assertTrue(activityValue { it.findViewById<View>(R.id.playback_error).isShown })
+        assertReleased()
+
+        // Raced duplicate startForegroundService() while active or paused must not disrupt playback or crash.
+        configure(1, 20, true)
+        selectSound(TickSound.NONE)
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        val startedAt = currentState().startedAtMillis
+        context.startForegroundService(startIntent(10, 10, false))
+        SystemClock.sleep(200)
+        assertEquals(Phase.PLAYING, currentState().phase)
+        assertEquals(startedAt, currentState().startedAtMillis)
+        assertEquals(TickSettings(1, 20, true, TickSound.NONE), currentState().settings)
+
+        pauseOrResume()
+        await { currentState().phase == Phase.PAUSED }
+        val paused = currentState()
+        context.startForegroundService(startIntent(0, 0, false))
+        SystemClock.sleep(200)
+        assertEquals(paused, currentState())
+
+        // Queued Stop followed by an invalid startForegroundService() must also stop cleanly.
+        scenario.onActivity {
+            context.startService(Intent(context, TickService::class.java).setAction(TickService.ACTION_STOP))
+            context.startForegroundService(startIntent(0, 0, false))
+        }
+        await { currentState().phase == Phase.FAILED }
+        assertReleased()
+
+        // Follow-up valid session confirms the service remains healthy after defensive FGS stops.
+        configure(1, 1, false)
+        selectSound(TickSound.NONE)
+        click()
+        await { currentState().phase == Phase.COMPLETE }
+        assertReleased()
+    }
+
+    @Test fun longIntervalReleasesWakeLockBetweenCuesAndCancelsAlarmOnPauseAndStop() {
+        // Silent 2-minute interval releases wake lock immediately and arms AlarmManager.
+        configure(120, 2, false)
+        selectSound(TickSound.NONE)
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        val silentDump = shell("dumpsys activity service net.namekdev.moments/.TickService")
+        assertTrue(silentDump, silentDump.contains("wakeLockHeld=false soundPoolLoaded=false engineRunning=true foreground=true"))
+        assertTrue(silentDump, silentDump.contains("alarmScheduled=true"))
+
+        pauseOrResume()
+        await { currentState().phase == Phase.PAUSED }
+        val pausedDump = shell("dumpsys activity service net.namekdev.moments/.TickService")
+        assertTrue(pausedDump, pausedDump.contains("wakeLockHeld=false"))
+        assertTrue(pausedDump, pausedDump.contains("alarmScheduled=false"))
+
+        pauseOrResume()
+        await { currentState().phase == Phase.PLAYING }
+        val resumedDump = shell("dumpsys activity service net.namekdev.moments/.TickService")
+        assertTrue(resumedDump, resumedDump.contains("wakeLockHeld=false"))
+        assertTrue(resumedDump, resumedDump.contains("alarmScheduled=true"))
+
+        click()
+        await { currentState().phase == Phase.STOPPED }
+        assertReleased()
+
+        // Audible 2-minute interval holds wake lock while the cue plays, then releases it while keeping the alarm armed.
+        configure(120, 2, false)
+        selectSound(TickSound.CLOCK)
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        await {
+            val dump = shell("dumpsys activity service net.namekdev.moments/.TickService")
+            dump.contains("wakeLockHeld=false") && dump.contains("alarmScheduled=true")
+        }
+        click()
+        await { currentState().phase == Phase.STOPPED }
+        assertReleased()
+    }
+
+    @Test fun alarmManagerWakesLongSessionInScreenOffAndDozeMode() {
+        instrumentation.runOnMainSync { service.setAlarmTimingForTest(thresholdMillis = 3_000L, leadMillis = 500L) }
+        try {
+            configure(6, 5, true)
+            selectSound(TickSound.CLOCK)
+            click()
+            await { currentState().phase == Phase.PLAYING }
+            await {
+                val dump = shell("dumpsys activity service net.namekdev.moments/.TickService")
+                dump.contains("wakeLockHeld=false") && dump.contains("alarmScheduled=true")
+            }
+            val before = currentState().completed
+            shell("dumpsys battery unplug")
+            shell("input keyevent KEYCODE_SLEEP")
+            await { !context.getSystemService(PowerManager::class.java).isInteractive }
+            shell("dumpsys deviceidle force-idle")
+            await(timeoutMillis = 18_000L) { currentState().completed >= before + 2 }
+            val activeDump = shell("dumpsys activity service net.namekdev.moments/.TickService")
+            assertTrue(activeDump, activeDump.contains("foreground=true"))
+            context.startService(Intent(context, TickService::class.java).setAction(TickService.ACTION_STOP))
+            await { currentState().phase == Phase.STOPPED }
+            assertReleased()
+        } finally {
+            instrumentation.runOnMainSync { service.setAlarmTimingForTest() }
+            shell("dumpsys deviceidle unforce")
+            shell("dumpsys battery reset")
+            shell("input keyevent KEYCODE_WAKEUP")
+            shell("wm dismiss-keyguard")
+        }
+    }
+
     @Test fun legacySoundRestoresBothChoicesWithoutPreviewing() {
         val preferences = context.getSharedPreferences("tick_settings", Context.MODE_PRIVATE)
         preferences.edit().putString("sound", TickSound.GONG.id).remove("boundary_sound").commit()
@@ -1572,8 +1685,8 @@ class TickAppTest {
         return value as T
     }
 
-    private fun await(condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 10_000
+    private fun await(timeoutMillis: Long = 10_000L, condition: () -> Boolean) {
+        val deadline = SystemClock.elapsedRealtime() + timeoutMillis
         while (!condition()) {
             if (SystemClock.elapsedRealtime() >= deadline) fail("Timed out waiting for app state")
             SystemClock.sleep(30)
@@ -1583,6 +1696,7 @@ class TickAppTest {
     private fun assertReleased() {
         val dump = shell("dumpsys activity service net.namekdev.moments/.TickService")
         assertTrue(dump, dump.contains("wakeLockHeld=false soundPoolLoaded=false engineRunning=false foreground=false"))
+        assertTrue(dump, dump.contains("alarmScheduled=false"))
         assertTrue(context.getSystemService(NotificationManager::class.java).activeNotifications.isEmpty())
     }
 

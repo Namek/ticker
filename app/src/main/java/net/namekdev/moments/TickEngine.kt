@@ -18,9 +18,10 @@ class TickEngine(
         private set
     var pausedAtMillis: Long? = null
         private set
+    var audioEndsAtMillis = 0L
+        private set
     private var generation = 0L
     private var nextAt = 0L
-    private var audioEndsAt = 0L
     private var pending: (() -> Unit)? = null
     private var settings = TickSettings()
 
@@ -29,7 +30,7 @@ class TickEngine(
         this.settings = settings
         completed = 0
         startedAtMillis = now()
-        audioEndsAt = startedAtMillis
+        audioEndsAtMillis = startedAtMillis
         pausedAtMillis = null
         running = true
         generation++
@@ -49,7 +50,7 @@ class TickEngine(
         val pauseDuration = time - pausedAt
         startedAtMillis += pauseDuration
         nextAt += pauseDuration
-        audioEndsAt += pauseDuration
+        audioEndsAtMillis += pauseDuration
         pausedAtMillis = null
         pending?.let { queue((nextAt - time).coerceAtLeast(0), it) }
     }
@@ -57,6 +58,7 @@ class TickEngine(
     fun stop() {
         running = false
         pausedAtMillis = null
+        audioEndsAtMillis = 0L
         pending = null
         generation++
         cancelScheduled()
@@ -82,14 +84,14 @@ class TickEngine(
             onFinished(false)
             return
         }
-        if (sound != TickSound.NONE) audioEndsAt = maxOf(audioEndsAt, now() + sound.completionMillis)
+        if (sound != TickSound.NONE) audioEndsAtMillis = maxOf(audioEndsAtMillis, now() + sound.completionMillis)
         if (!first) {
             completed = settings.completedIntervals(elapsed)
             onIntervalCompleted(completed)
         }
         if (remaining == 0L) {
             // A shorter finish sound must not cut off a previous interval's ringing tail.
-            queue(maxOf(sound.completionMillis, audioEndsAt - now())) {
+            queue(maxOf(sound.completionMillis, audioEndsAtMillis - now())) {
                 stop()
                 onFinished(true)
             }
