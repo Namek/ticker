@@ -439,7 +439,7 @@ class TickService : Service() {
         private const val EXTRA_ALARM_INSTANCE = "alarm_instance"
         private const val EXTRA_ALARM_GENERATION = "alarm_generation"
         private const val ALARM_REQUEST_CODE = 3
-        private const val WAKE_LOCK_TAG = "Tick:playback"
+        private const val WAKE_LOCK_TAG = "Moments:playback"
         const val EXTRA_INTERVAL = "interval"
         const val EXTRA_REPEATS = "repeats"
         const val EXTRA_UNLIMITED = "unlimited"

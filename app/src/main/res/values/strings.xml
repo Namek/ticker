@@ -3,7 +3,6 @@
     <string name="count_choice">Count</string>
     <string name="time_choice">Time</string>
     <string name="session_duration">Total time</string>
-    <string name="find_your_pace">Find your pace</string>
     <string name="interval_title">Interval</string>
     <string name="interval_unit">min : sec</string>
     <string name="begin">Begin</string>
@@ -43,6 +42,7 @@
     <string name="preview_interval_sound">Preview interval sound</string>
     <string name="preview_boundary_sound">Preview start sound</string>
     <string name="preview_finish_sound">Preview finish sound</string>
+    <string name="stop_sound_preview">Stop sound preview</string>
     <string name="close_sound_picker">Close sound list</string>
     <string name="sound_selected">Selected</string>
     <string name="cancel">Cancel</string>
@@ -78,17 +78,15 @@
         <item quantity="one">%1$d interval left</item>
         <item quantity="other">%1$d intervals left</item>
     </plurals>
-    <string name="confirm_stop_title">Stop ticking?</string>
+    <string name="confirm_stop_title">End session?</string>
     <string name="confirm_stop_message">End this session and return to settings?</string>
-    <string name="keep_ticking">Keep ticking</string>
+    <string name="keep_going">Keep going</string>
     <string name="keep_paused">Keep paused</string>
     <string name="loading">Loading sound…</string>
-    <string name="playing">Playing</string>
     <string name="paused">Paused</string>
     <string name="number_error">Use a whole number from 1 to 2,147,483,647.</string>
     <string name="time_error">Use whole minutes and 0–59 seconds. The total must be between 1 and 2,147,483,647 seconds.</string>
     <string name="preview_error">Could not preview the sound. Please try again.</string>
-    <string name="notifications_off">Notifications are off. You can stop playback here.</string>
     <string name="playback_error">Could not play the sound. Please try again.</string>
     <string name="start_error">Could not start playback. Please try again.</string>
     <string name="channel_name">Moments playback</string>

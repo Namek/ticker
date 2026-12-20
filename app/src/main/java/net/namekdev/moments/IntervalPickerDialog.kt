@@ -66,9 +66,10 @@ class IntervalPickerDialog(
             }
         }
 
-        val metrics = context.resources.displayMetrics
-        if (metrics.heightPixels < (480 * metrics.density) && context.resources.configuration.fontScale < 1.3f) {
-            val wheelHeight = (132 * metrics.density).toInt()
+        val density = context.resources.displayMetrics.density
+        val (_, windowHeight) = usableWindowSize(context)
+        if (windowHeight < (480 * density) && context.resources.configuration.fontScale < 1.3f) {
+            val wheelHeight = (132 * density).toInt()
             for (picker in listOf(minutesPicker, secondsPicker)) {
                 picker.layoutParams = picker.layoutParams.apply { height = wheelHeight }
             }
@@ -104,8 +105,9 @@ class IntervalPickerDialog(
     fun show() {
         dialog.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN)
         dialog.show()
-        val metrics = context.resources.displayMetrics
-        val width = minOf(metrics.widthPixels - (40 * metrics.density).toInt(), (360 * metrics.density).toInt())
+        val density = context.resources.displayMetrics.density
+        val (windowWidth, _) = usableWindowSize(context)
+        val width = minOf(windowWidth - (40 * density).toInt(), (360 * density).toInt()).coerceAtLeast(1)
         dialog.window?.setLayout(width, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
 

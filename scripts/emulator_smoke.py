@@ -133,7 +133,7 @@ def assert_released():
     # dumpsys also includes old acquire/release events; inspect only current locks.
     locks = re.search(r"Wake Locks:.*?(?=\nSuspend Blockers:)", shell("dumpsys", "power"), re.S)
     assert locks is not None
-    assert "Tick:playback" not in locks[0], locks[0]
+    assert "Moments:playback" not in locks[0], locks[0]
 
 
 def assert_paused():
@@ -142,7 +142,7 @@ def assert_paused():
     assert "wakeLockHeld=false soundPoolLoaded=true engineRunning=true foreground=true" in output, output
     locks = re.search(r"Wake Locks:.*?(?=\nSuspend Blockers:)", shell("dumpsys", "power"), re.S)
     assert locks is not None
-    assert "Tick:playback" not in locks[0], locks[0]
+    assert "Moments:playback" not in locks[0], locks[0]
 
 
 def launch():
@@ -199,8 +199,7 @@ tap(find(resource="com.android.permissioncontroller:id/permission_deny_button"))
 wait_for(lambda: count() >= 2)
 assert "sound=gong" in dump()
 assert "granted=false" in shell("dumpsys", "package", PACKAGE).split(PERMISSION + ":")[-1].splitlines()[0]
-find(text="Notifications are off. You can stop playback here.")
-print("PASS: Unlimited hides limits and keeps all mode choices available; dropdown offers No sound and eight recordings; Gong plays after notification permission denial.", flush=True)
+print("PASS: Unlimited hides limits and keeps all mode choices available; dropdown offers No sound and recordings; Gong plays after notification permission denial.", flush=True)
 
 tap_id("pause_resume")
 wait_for(lambda: "phase=PAUSED" in dump())
@@ -240,13 +239,13 @@ assert find(resource=PACKAGE + ":id/elapsed").get("text") != elapsed_before
 tap_id("stop")
 find(text="End this session and return to settings?")
 assert not is_idle()
-tap(find(text="Keep ticking"))
+tap(find(text="Keep going"))
 assert not is_idle()
 tap_id("stop")
 tap(find(resource="android:id/button1"))
 assert_released()
 find(resource=PACKAGE + ":id/interval")
-print("PASS: elapsed time includes screen-off time; Stop confirms; Keep ticking continues; confirmation returns to settings and releases resources.", flush=True)
+print("PASS: elapsed time includes screen-off time; Stop confirms; Keep going continues; confirmation returns to settings and releases resources.", flush=True)
 
 shell("pm", "grant", PACKAGE, PERMISSION)
 launch()

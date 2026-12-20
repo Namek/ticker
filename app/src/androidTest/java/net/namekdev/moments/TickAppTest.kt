@@ -24,7 +24,6 @@ import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.RadioButton
-import android.widget.Spinner
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.test.core.app.ActivityScenario
@@ -244,13 +243,21 @@ class TickAppTest {
                 assertEquals("Sound rows moved in orientation $expected, mode $mode", soundPositions, positions)
                 scenario.onActivity { activity ->
                     for (id in listOf(R.id.brand_header, R.id.limit_mode, R.id.interval_dial, R.id.interval, R.id.interval_decrease,
-                        R.id.interval_increase, R.id.boundary_sound, R.id.sound, R.id.finish_sound, R.id.start_stop)) {
+                        R.id.interval_increase, R.id.boundary_sound, R.id.sound, R.id.finish_sound, R.id.duration_fields, R.id.start_stop)) {
                         val view = activity.findViewById<View>(id)
                         val visible = android.graphics.Rect()
                         assertTrue("Control $id is hidden", view.getGlobalVisibleRect(visible))
                         assertEquals("Control $id is clipped horizontally", view.width, visible.width())
                         assertEquals("Control $id is clipped vertically", view.height, visible.height())
                     }
+                    val screen = activity.findViewById<ScrollView>(R.id.configuration_screen)
+                    val content = screen.getChildAt(0)
+                    val screenLoc = IntArray(2).also { screen.getLocationOnScreen(it) }
+                    val begin = activity.findViewById<View>(R.id.start_stop)
+                    val beginLoc = IntArray(2).also { begin.getLocationOnScreen(it) }
+                    val expectedBottom = screenLoc[1] + screen.height - content.paddingBottom
+                    assertTrue("Begin should stay pinned to the bottom of the screen",
+                        kotlin.math.abs((beginLoc[1] + begin.height) - expectedBottom) <= 4)
                 }
             }
         }
@@ -299,6 +306,44 @@ class TickAppTest {
                         assertTrue(activity.findViewById<View>(id).height >= 48 * activity.resources.displayMetrics.density)
                     }
                 }
+            }
+        }
+    }
+
+    @Test fun dialDoesNotShrinkWhenSoftKeyboardOpens() {
+        if (Build.VERSION.SDK_INT < 30) return
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+        await { activityValue { it.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT } }
+        await { activityValue { it.findViewById<View>(R.id.configuration_screen).let { screen -> screen.isLaidOut && !screen.isLayoutRequested } } }
+        val initialDialWidth = activityValue { it.findViewById<View>(R.id.interval_dial).width }
+        val initialAreaHeight = activityValue { it.findViewById<View>(R.id.interval_fields).height }
+        val previousImePref = shell("settings get secure show_ime_with_hard_keyboard").trim()
+        shell("settings put secure show_ime_with_hard_keyboard 1")
+        try {
+            scenario.onActivity { activity ->
+                val repeats = activity.findViewById<EditText>(R.id.repeats)
+                repeats.requestFocus()
+                activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .showSoftInput(repeats, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+            await {
+                activityValue {
+                    it.findViewById<View>(R.id.root).rootWindowInsets?.isVisible(android.view.WindowInsets.Type.ime()) == true
+                }
+            }
+            instrumentation.waitForIdleSync()
+            assertEquals("Dial width shrank when IME opened", initialDialWidth,
+                activityValue { it.findViewById<View>(R.id.interval_dial).width })
+            assertEquals("Dial area height shrank when IME opened", initialAreaHeight,
+                activityValue { it.findViewById<View>(R.id.interval_fields).height })
+        } finally {
+            scenario.onActivity { activity ->
+                val repeats = activity.findViewById<EditText>(R.id.repeats)
+                activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    .hideSoftInputFromWindow(repeats.windowToken, 0)
+            }
+            if (previousImePref.isNotEmpty() && previousImePref != "null") {
+                shell("settings put secure show_ime_with_hard_keyboard $previousImePref")
             }
         }
     }
@@ -588,9 +633,9 @@ class TickAppTest {
         assertTimerMatchesSession()
 
         requestStop()
-        await { dialogButton("Keep ticking") != null }
+        await { dialogButton("Keep going") != null }
         assertTrue(currentState().active)
-        chooseDialog("Keep ticking")
+        chooseDialog("Keep going")
         assertTrue(currentState().active)
         assertFalse(activityValue { it.findViewById<View>(R.id.configuration_screen).isShown })
         assertEquals(startedAt, currentState().startedAtMillis)
@@ -763,9 +808,9 @@ class TickAppTest {
         await { currentState().completed >= 1 }
         val startedAt = currentState().startedAtMillis
         requestStop()
-        await { dialogButton("Keep ticking") != null }
+        await { dialogButton("Keep going") != null }
         scenario.recreate()
-        await { dialogButton("Keep ticking") != null }
+        await { dialogButton("Keep going") != null }
         assertTrue(currentState().active)
         assertEquals(startedAt, currentState().startedAtMillis)
         chooseDialog("Stop")
@@ -778,11 +823,11 @@ class TickAppTest {
         click()
         await { currentState().completed >= 1 }
         requestStop()
-        await { dialogButton("Keep ticking") != null }
+        await { dialogButton("Keep going") != null }
         await { currentState().phase == Phase.COMPLETE }
         assertEquals(3L, currentState().completed)
         assertTrue(activityValue { it.findViewById<View>(R.id.configuration_screen).isShown })
-        await { dialogButton("Keep ticking") == null }
+        await { dialogButton("Keep going") == null }
         assertReleased()
     }
 
@@ -927,7 +972,7 @@ class TickAppTest {
         assertEquals(TickSound.GONG, SettingsStore(context).load().boundarySound)
         assertEquals(TickSound.GONG, SettingsStore(context).load().finishSound)
         for (id in listOf(R.id.sound, R.id.boundary_sound, R.id.finish_sound)) {
-            assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<Spinner>(id).selectedItemPosition })
+            assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<SoundSpinner>(id).selectedItemPosition })
         }
         assertFalse(activityValue { it.preview.active })
         // Legacy boundary_sound without finish_sound restores both Start and Finish.
@@ -935,13 +980,13 @@ class TickAppTest {
         scenario.recreate()
         assertEquals(TickSound.BELL, SettingsStore(context).load().boundarySound)
         assertEquals(TickSound.BELL, SettingsStore(context).load().finishSound)
-        scenario.onActivity { it.findViewById<Spinner>(R.id.boundary_sound).setSelection(TickSound.NONE.ordinal) }
+        scenario.onActivity { it.findViewById<SoundSpinner>(R.id.boundary_sound).commitSelection(TickSound.NONE.ordinal) }
         assertEquals(TickSound.GONG, SettingsStore(context).load().sound)
         assertEquals(TickSound.NONE, SettingsStore(context).load().boundarySound)
         assertEquals(TickSound.BELL, SettingsStore(context).load().finishSound)
         scenario.recreate()
-        assertEquals(TickSound.NONE.ordinal, activityValue { it.findViewById<Spinner>(R.id.boundary_sound).selectedItemPosition })
-        assertEquals(TickSound.BELL.ordinal, activityValue { it.findViewById<Spinner>(R.id.finish_sound).selectedItemPosition })
+        assertEquals(TickSound.NONE.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.boundary_sound).selectedItemPosition })
+        assertEquals(TickSound.BELL.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.finish_sound).selectedItemPosition })
         assertFalse(activityValue { it.preview.active })
         preferences.edit().putString("boundary_sound", "unknown-sound").putString("finish_sound", "unknown-sound").commit()
         assertEquals(TickSound.CLOCK, SettingsStore(context).load().boundarySound)
@@ -950,26 +995,35 @@ class TickAppTest {
 
     @Test fun separateSoundsPreviewPersistAndLoadTogetherAcrossPauseAndReopening() {
         configure(2, 2, false)
-        scenario.onActivity { it.findViewById<Spinner>(R.id.boundary_sound).setSelection(TickSound.CHIME.ordinal) }
+        scenario.onActivity {
+            it.findViewById<SoundSpinner>(R.id.boundary_sound).commitSelection(TickSound.CHIME.ordinal)
+            it.findViewById<View>(R.id.boundary_sound_preview).performClick()
+        }
         await { activityValue { it.preview.playing && it.preview.sound == TickSound.CHIME } }
-        scenario.onActivity { it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.TEMPLE_BLOCK.ordinal) }
+        scenario.onActivity {
+            it.findViewById<SoundSpinner>(R.id.sound).commitSelection(TickSound.TEMPLE_BLOCK.ordinal)
+            it.findViewById<View>(R.id.sound_preview).performClick()
+        }
         await { activityValue { it.preview.playing && it.preview.sound == TickSound.TEMPLE_BLOCK } }
-        scenario.onActivity { it.findViewById<Spinner>(R.id.finish_sound).setSelection(TickSound.GONG.ordinal) }
+        scenario.onActivity {
+            it.findViewById<SoundSpinner>(R.id.finish_sound).commitSelection(TickSound.GONG.ordinal)
+            it.findViewById<View>(R.id.finish_sound_preview).performClick()
+        }
         await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
         val saved = TickSettings(2, 2, sound = TickSound.TEMPLE_BLOCK, boundarySound = TickSound.CHIME, finishSound = TickSound.GONG)
         assertEquals(saved, SettingsStore(context).load())
         scenario.recreate()
         assertFalse(activityValue { it.preview.active })
-        assertEquals(TickSound.CHIME.ordinal, activityValue { it.findViewById<Spinner>(R.id.boundary_sound).selectedItemPosition })
-        assertEquals(TickSound.TEMPLE_BLOCK.ordinal, activityValue { it.findViewById<Spinner>(R.id.sound).selectedItemPosition })
-        assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<Spinner>(R.id.finish_sound).selectedItemPosition })
+        assertEquals(TickSound.CHIME.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.boundary_sound).selectedItemPosition })
+        assertEquals(TickSound.TEMPLE_BLOCK.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.sound).selectedItemPosition })
+        assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.finish_sound).selectedItemPosition })
         click()
         await { currentState().phase == Phase.PLAYING }
         assertEquals(saved, currentState().settings)
         val loaded = shell("dumpsys activity service net.namekdev.moments/.TickService")
         assertTrue(loaded, loaded.contains("loadedSounds=temple_block, chime, gong"))
         for (id in listOf(R.id.sound, R.id.boundary_sound, R.id.finish_sound)) {
-            assertFalse(activityValue { it.findViewById<Spinner>(id).isEnabled })
+            assertFalse(activityValue { it.findViewById<SoundSpinner>(id).isEnabled })
         }
         pauseOrResume()
         await { currentState().phase == Phase.PAUSED }
@@ -992,9 +1046,9 @@ class TickAppTest {
         )) {
             configure(1, 2, false)
             scenario.onActivity {
-                it.findViewById<Spinner>(R.id.sound).setSelection(intervalSound.ordinal)
-                it.findViewById<Spinner>(R.id.boundary_sound).setSelection(startSound.ordinal)
-                it.findViewById<Spinner>(R.id.finish_sound).setSelection(endSound.ordinal)
+                it.findViewById<SoundSpinner>(R.id.sound).commitSelection(intervalSound.ordinal)
+                it.findViewById<SoundSpinner>(R.id.boundary_sound).commitSelection(startSound.ordinal)
+                it.findViewById<SoundSpinner>(R.id.finish_sound).commitSelection(endSound.ordinal)
             }
             click()
             await { currentState().phase == Phase.PLAYING }
@@ -1020,12 +1074,12 @@ class TickAppTest {
             click()
             await { currentState().phase == Phase.PLAYING }
             assertEquals(sound, currentState().settings?.sound)
-            assertFalse(activityValue { it.findViewById<Spinner>(R.id.sound).isEnabled })
+            assertFalse(activityValue { it.findViewById<SoundSpinner>(R.id.sound).isEnabled })
             val started = currentState().startedAtMillis!!
             await { currentState().phase == Phase.COMPLETE }
             assertTrue(SystemClock.elapsedRealtime() - started >= 1_000 + sound.completionMillis)
             assertEquals(1L, currentState().completed)
-            assertTrue(activityValue { it.findViewById<Spinner>(R.id.sound).isEnabled })
+            assertTrue(activityValue { it.findViewById<SoundSpinner>(R.id.sound).isEnabled })
             assertReleased()
         }
     }
@@ -1036,7 +1090,7 @@ class TickAppTest {
             selectSound(sound)
             await { SettingsStore(context).load().sound == sound }
             scenario.recreate()
-            assertEquals(sound.ordinal, activityValue { it.findViewById<Spinner>(R.id.sound).selectedItemPosition })
+            assertEquals(sound.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.sound).selectedItemPosition })
             click()
             await { currentState().phase == Phase.PLAYING }
             scenario.recreate()
@@ -1048,7 +1102,7 @@ class TickAppTest {
             click()
             await { currentState().phase == Phase.STOPPED }
             assertEquals(TickSettings(10, 17, true, sound), SettingsStore(context).load())
-            assertEquals(sound.ordinal, activityValue { it.findViewById<Spinner>(R.id.sound).selectedItemPosition })
+            assertEquals(sound.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.sound).selectedItemPosition })
             assertFalse(activityValue { it.findViewById<EditText>(R.id.repeats).isEnabled })
             scenario.onActivity { it.findViewById<RadioGroup>(R.id.limit_mode).check(R.id.count_mode) }
             assertEquals("17", activityValue { it.findViewById<EditText>(R.id.repeats).text.toString() })
@@ -1058,19 +1112,20 @@ class TickAppTest {
 
     @Test fun noSoundCancelsLoadingAndPlayingPreviewsAndRestoresWithoutAudio() {
         scenario.onActivity {
-            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.GONG.ordinal)
+            it.preview.play(TickSound.GONG)
             assertTrue(it.preview.active)
-            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.NONE.ordinal)
+            it.preview.play(TickSound.NONE)
             assertFalse(it.preview.active)
         }
-        selectSound(TickSound.BOWL)
+        scenario.onActivity { it.preview.play(TickSound.BOWL) }
         await { activityValue { it.preview.playing } }
+        scenario.onActivity { it.preview.play(TickSound.NONE) }
         selectSound(TickSound.NONE)
         assertFalse(activityValue { it.preview.active })
         assertFalse(activityValue { it.preview.playing })
         scenario.recreate()
         assertEquals(TickSound.NONE, SettingsStore(context).load().sound)
-        assertEquals(TickSound.NONE.ordinal, activityValue { it.findViewById<Spinner>(R.id.sound).selectedItemPosition })
+        assertEquals(TickSound.NONE.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.sound).selectedItemPosition })
         assertFalse(activityValue { it.preview.active })
         assertReleased()
     }
@@ -1174,6 +1229,18 @@ class TickAppTest {
                 else -> it.boundarySound
             }
         }
+        fun findPickerOption(label: String): AccessibilityNodeInfo {
+            val listId = "${context.packageName}:id/picker_list"
+            await {
+                val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+                val list = root.findAccessibilityNodeInfosByViewId(listId).firstOrNull() ?: return@await false
+                if (root.findAccessibilityNodeInfosByText(label).any { it.text?.toString() == label }) return@await true
+                list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+                false
+            }
+            return instrumentation.uiAutomation.rootInActiveWindow
+                .findAccessibilityNodeInfosByText(label).first { it.text?.toString() == label }
+        }
         for (id in listOf(R.id.sound, R.id.boundary_sound, R.id.finish_sound)) {
             for (sound in listOf(TickSound.TEMPLE_BLOCK, TickSound.TINGSHA)) {
                 val previous = savedFor(id)
@@ -1189,12 +1256,7 @@ class TickAppTest {
                         it.findViewById<View>(target).performClick()
                     }
                     val label = context.getString(sound.labelRes)
-                    await {
-                        instrumentation.uiAutomation.rootInActiveWindow
-                            ?.findAccessibilityNodeInfosByText(label)?.any { it.text?.toString() == label } == true
-                    }
-                    val option = instrumentation.uiAutomation.rootInActiveWindow
-                        .findAccessibilityNodeInfosByText(label).first { it.text?.toString() == label }
+                    val option = findPickerOption(label)
                     if (attempt == 1) assertTrue("Current sound should be marked selected", option.isSelected)
                     assertTrue(option.performAction(AccessibilityNodeInfo.ACTION_CLICK))
                     await { activityValue { it.preview.playing && it.preview.sound == sound } }
@@ -1214,12 +1276,7 @@ class TickAppTest {
             val beforeCancel = savedFor(id)
             scenario.onActivity { it.findViewById<View>(id).performClick() }
             val otherLabel = context.getString(TickSound.GONG.labelRes)
-            await {
-                instrumentation.uiAutomation.rootInActiveWindow
-                    ?.findAccessibilityNodeInfosByText(otherLabel)?.any { it.text?.toString() == otherLabel } == true
-            }
-            val otherOption = instrumentation.uiAutomation.rootInActiveWindow
-                .findAccessibilityNodeInfosByText(otherLabel).first { it.text?.toString() == otherLabel }
+            val otherOption = findPickerOption(otherLabel)
             assertTrue(otherOption.performAction(AccessibilityNodeInfo.ACTION_CLICK))
             await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
             val cancelButton = instrumentation.uiAutomation.rootInActiveWindow
@@ -1230,18 +1287,56 @@ class TickAppTest {
         }
     }
 
+    @Test fun soundPickerSurvivesRotationWithPendingSelection() {
+        val gongLabel = context.getString(TickSound.GONG.labelRes)
+        val doneLabel = context.getString(R.string.done)
+        val listId = "${context.packageName}:id/picker_list"
+        scenario.onActivity { it.findViewById<View>(R.id.finish_sound).performClick() }
+        await {
+            val root = instrumentation.uiAutomation.rootInActiveWindow ?: return@await false
+            val list = root.findAccessibilityNodeInfosByViewId(listId).firstOrNull() ?: return@await false
+            if (root.findAccessibilityNodeInfosByText(gongLabel).any { it.text?.toString() == gongLabel }) return@await true
+            list.performAction(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
+            false
+        }
+        val gongOption = instrumentation.uiAutomation.rootInActiveWindow
+            .findAccessibilityNodeInfosByText(gongLabel).first { it.text?.toString() == gongLabel }
+        assertTrue(gongOption.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
+        assertEquals(TickSound.CLOCK, SettingsStore(context).load().finishSound)
+
+        scenario.recreate()
+        await { activityValue { it.findViewById<SoundSpinner>(R.id.finish_sound).isPickerShowing } }
+        assertFalse("Restoring the picker after rotation must not autoplay", activityValue { it.preview.active })
+        assertEquals(TickSound.CLOCK, SettingsStore(context).load().finishSound)
+        await {
+            val root = instrumentation.uiAutomation.rootInActiveWindow
+            root?.findAccessibilityNodeInfosByViewId(listId)?.isNotEmpty() == true &&
+                root.findAccessibilityNodeInfosByText(gongLabel).any { it.text?.toString() == gongLabel && it.isSelected }
+        }
+        val confirm = instrumentation.uiAutomation.rootInActiveWindow
+            .findAccessibilityNodeInfosByText(doneLabel).first { it.text?.toString() == doneLabel }
+        assertTrue(confirm.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        await { activityValue { !it.findViewById<SoundSpinner>(R.id.finish_sound).isPickerShowing } }
+        assertEquals(TickSound.GONG, SettingsStore(context).load().finishSound)
+        assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.finish_sound).selectedItemPosition })
+    }
+
     @Test fun leftSoundIconsPreviewSelectedSoundWithoutOpeningPicker() {
         scenario.onActivity {
-            it.findViewById<Spinner>(R.id.boundary_sound).setSelection(TickSound.CHIME.ordinal)
-            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.KALIMBA.ordinal)
-            it.findViewById<Spinner>(R.id.finish_sound).setSelection(TickSound.GONG.ordinal)
+            it.findViewById<SoundSpinner>(R.id.boundary_sound).commitSelection(TickSound.CHIME.ordinal)
+            it.findViewById<SoundSpinner>(R.id.sound).commitSelection(TickSound.KALIMBA.ordinal)
+            it.findViewById<SoundSpinner>(R.id.finish_sound).commitSelection(TickSound.GONG.ordinal)
         }
-        await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
-        scenario.onActivity { it.preview.stop(immediate = true) }
+        var firstPool: android.media.SoundPool? = null
         scenario.onActivity {
             assertTrue(it.findViewById<View>(R.id.boundary_sound_preview).performClick())
             assertTrue(it.preview.active)
             assertEquals(TickSound.CHIME, it.preview.sound)
+            assertTrue(it.findViewById<View>(R.id.boundary_sound_preview).isSelected)
+            assertFalse(it.findViewById<View>(R.id.sound_preview).isSelected)
+            firstPool = it.preview.poolForTest
+            assertNotNull(firstPool)
         }
         await { activityValue { it.preview.playing && it.preview.sound == TickSound.CHIME } }
         assertNull(instrumentation.uiAutomation.rootInActiveWindow
@@ -1250,17 +1345,28 @@ class TickAppTest {
         scenario.onActivity {
             assertTrue(it.findViewById<View>(R.id.sound_preview).performClick())
             assertEquals(TickSound.KALIMBA, it.preview.sound)
+            assertFalse(it.findViewById<View>(R.id.boundary_sound_preview).isSelected)
+            assertTrue(it.findViewById<View>(R.id.sound_preview).isSelected)
+            assertSame("Preview should reuse a single SoundPool", firstPool, it.preview.poolForTest)
         }
         await { activityValue { it.preview.playing && it.preview.sound == TickSound.KALIMBA } }
         scenario.onActivity {
             assertTrue(it.findViewById<View>(R.id.finish_sound_preview).performClick())
             assertEquals(TickSound.GONG, it.preview.sound)
+            assertTrue(it.findViewById<View>(R.id.finish_sound_preview).isSelected)
         }
         await { activityValue { it.preview.playing && it.preview.sound == TickSound.GONG } }
-        scenario.onActivity { it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.NONE.ordinal) }
+        // Tapping the playing preview button again stops the preview instead of restarting it.
         scenario.onActivity {
+            assertTrue(it.findViewById<View>(R.id.finish_sound_preview).performClick())
+            assertFalse(it.preview.active)
+            assertFalse(it.findViewById<View>(R.id.finish_sound_preview).isSelected)
+        }
+        scenario.onActivity { it.findViewById<SoundSpinner>(R.id.sound).commitSelection(TickSound.NONE.ordinal) }
+        scenario.onActivity {
+            assertFalse(it.findViewById<View>(R.id.sound_preview).isEnabled)
             assertTrue(it.findViewById<View>(R.id.sound_preview).alpha < 0.5f)
-            assertTrue(it.findViewById<View>(R.id.sound_preview).performClick())
+            it.findViewById<View>(R.id.sound_preview).performClick()
             assertFalse(it.preview.active)
         }
         // Unlimited dims and disables the Finish row while retaining its saved selection.
@@ -1275,18 +1381,22 @@ class TickAppTest {
     @Test fun replacingALoadingPreviewAndStartingPlaybackReleaseTheOldPreview() {
         configure(1, 1, true)
         scenario.onActivity {
-            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.GONG.ordinal)
+            it.findViewById<SoundSpinner>(R.id.sound).commitSelection(TickSound.GONG.ordinal)
+            it.preview.play(TickSound.GONG)
             assertTrue(it.preview.active)
             assertFalse(it.preview.playing)
-            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.BOWL.ordinal)
+            it.findViewById<SoundSpinner>(R.id.sound).commitSelection(TickSound.BOWL.ordinal)
+            it.preview.play(TickSound.BOWL)
             assertEquals(TickSound.BOWL, it.preview.sound)
         }
         await { activityValue { it.preview.playing } }
         scenario.onActivity {
-            it.findViewById<Spinner>(R.id.sound).setSelection(TickSound.BELL.ordinal)
+            it.findViewById<SoundSpinner>(R.id.sound).commitSelection(TickSound.BELL.ordinal)
+            it.preview.play(TickSound.BELL)
             assertFalse(it.preview.playing)
             it.findViewById<Button>(R.id.start_stop).performClick()
             assertFalse(it.preview.active)
+            assertNull(it.preview.poolForTest)
         }
         await { currentState().phase == Phase.PLAYING }
         assertEquals(TickSound.BELL, currentState().settings?.sound)
@@ -1298,21 +1408,25 @@ class TickAppTest {
 
     @Test fun rotationAndReopeningReleasePreviewWithoutAutoplaying() {
         selectSound(TickSound.GONG)
+        scenario.onActivity { it.preview.play(TickSound.GONG) }
         await { activityValue { it.preview.playing } }
         val oldPreview = activityValue { it.preview }
         scenario.recreate()
         assertFalse(oldPreview.active)
+        assertNull(oldPreview.poolForTest)
         assertFalse(activityValue { it.preview.active })
-        assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<Spinner>(R.id.sound).selectedItemPosition })
+        assertEquals(TickSound.GONG.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.sound).selectedItemPosition })
         selectSound(TickSound.BOWL)
+        scenario.onActivity { it.preview.play(TickSound.BOWL) }
         await { activityValue { it.preview.playing } }
         val closingPreview = activityValue { it.preview }
         scenario.close()
         assertFalse(closingPreview.active)
+        assertNull(closingPreview.poolForTest)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         instrumentation.waitForIdleSync()
         assertFalse(activityValue { it.preview.active })
-        assertEquals(TickSound.BOWL.ordinal, activityValue { it.findViewById<Spinner>(R.id.sound).selectedItemPosition })
+        assertEquals(TickSound.BOWL.ordinal, activityValue { it.findViewById<SoundSpinner>(R.id.sound).selectedItemPosition })
         assertFalse(currentState().active)
     }
 
@@ -1641,7 +1755,7 @@ class TickAppTest {
 
     private fun selectSound(sound: TickSound) = scenario.onActivity { activity ->
         for (id in listOf(R.id.sound, R.id.boundary_sound, R.id.finish_sound)) {
-            activity.findViewById<Spinner>(id).setSelection(sound.ordinal)
+            activity.findViewById<SoundSpinner>(id).commitSelection(sound.ordinal)
         }
     }
 
@@ -1703,7 +1817,8 @@ class TickAppTest {
 
     private fun dialogButton(text: String): AccessibilityNodeInfo? {
         val root = instrumentation.uiAutomation.rootInActiveWindow ?: return null
-        if (root.findAccessibilityNodeInfosByText("Stop ticking?").none { it.text?.toString() == "Stop ticking?" }) return null
+        val title = context.getString(R.string.confirm_stop_title)
+        if (root.findAccessibilityNodeInfosByText(title).none { it.text?.toString() == title }) return null
         return root.findAccessibilityNodeInfosByText(text)
             .firstOrNull { it.className == "android.widget.Button" && it.text?.toString().equals(text, ignoreCase = true) }
     }

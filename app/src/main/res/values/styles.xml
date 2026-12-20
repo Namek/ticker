@@ -62,13 +62,14 @@
         <item name="android:textColor">@color/muted</item>
         <item name="android:includeFontPadding">false</item>
     </style>
-    <style name="SoundChoice" parent="android:style/Widget.Material.Spinner">
-        <item name="android:saveEnabled">false</item>
-        <item name="android:minHeight">48dp</item>
-        <item name="android:padding">0dp</item>
-        <item name="android:background">@android:color/transparent</item>
-        <item name="android:popupBackground">@color/surface</item>
-        <item name="android:spinnerMode">dropdown</item>
+    <style name="SoundChoice">
+        <item name="android:textSize">16sp</item>
+        <item name="android:textColor">@color/ink</item>
+        <item name="android:includeFontPadding">false</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:gravity">center_vertical</item>
+        <item name="android:paddingEnd">8dp</item>
     </style>
     <style name="ActionButton" parent="android:style/Widget.Material.Button">
         <item name="android:background">@drawable/button_background</item>
