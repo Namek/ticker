@@ -81,6 +81,27 @@
         <item name="android:fontFamily">sans-serif-medium</item>
         <item name="android:textColor">@color/on_accent</item>
     </style>
+    <style name="PlaybackToggle" parent="android:style/Widget.Material.CompoundButton.CheckBox">
+        <item name="android:button">@null</item>
+        <item name="android:saveEnabled">false</item>
+        <item name="android:background">@drawable/playback_toggle_background</item>
+        <item name="android:gravity">center</item>
+        <item name="android:minWidth">48dp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+        <item name="android:drawablePadding">6dp</item>
+        <item name="android:drawableTint">@color/playback_toggle_text</item>
+        <item name="android:textColor">@color/playback_toggle_text</item>
+        <item name="android:textSize">13sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">13sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+    </style>
     <style name="PickerDialog" parent="AppTheme">
         <item name="android:windowIsFloating">true</item>
         <item name="android:windowNoTitle">true</item>

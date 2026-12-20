@@ -17,8 +17,10 @@ import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.view.View
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.RadioGroup
 import android.widget.RadioButton
@@ -1330,6 +1332,158 @@ class TickAppTest {
         assertReleased()
     }
 
+    @Test fun keepScreenOnAppliesOnlyDuringActivePlaybackAndPersistsAcrossSessions() {
+        assertFalse(SettingsStore(context).keepScreenOn)
+        assertTrue(SettingsStore(context).screenFlash)
+        assertFalse(activityValue { it.findViewById<View>(R.id.keep_screen_on).isShown })
+        assertFalse(activityValue { it.findViewById<View>(R.id.screen_flash).isShown })
+        assertFalse(hasKeepScreenOnFlag())
+
+        configure(10, 2, true)
+        selectSound(TickSound.NONE)
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        assertFalse(hasKeepScreenOnFlag())
+        scenario.onActivity { activity ->
+            val minTouch = 48 * activity.resources.displayMetrics.density
+            for (id in listOf(R.id.keep_screen_on, R.id.screen_flash)) {
+                val toggle = activity.findViewById<CheckBox>(id)
+                val visible = android.graphics.Rect()
+                assertTrue("Playback toggle $id is hidden", toggle.getGlobalVisibleRect(visible))
+                assertEquals("Playback toggle $id is clipped horizontally", toggle.width, visible.width())
+                assertEquals("Playback toggle $id is clipped vertically", toggle.height, visible.height())
+                assertTrue("Playback toggle $id touch target too small", toggle.height >= minTouch)
+            }
+            assertFalse(activity.findViewById<CheckBox>(R.id.keep_screen_on).isChecked)
+            assertTrue(activity.findViewById<CheckBox>(R.id.screen_flash).isChecked)
+            activity.findViewById<CheckBox>(R.id.keep_screen_on).performClick()
+        }
+        assertTrue(SettingsStore(context).keepScreenOn)
+        assertTrue(hasKeepScreenOnFlag())
+
+        pauseOrResume()
+        await { currentState().phase == Phase.PAUSED }
+        assertFalse("FLAG_KEEP_SCREEN_ON must clear while paused", hasKeepScreenOnFlag())
+        assertTrue(activityValue { it.findViewById<CheckBox>(R.id.keep_screen_on).isChecked })
+
+        pauseOrResume()
+        await { currentState().phase == Phase.PLAYING }
+        assertTrue("FLAG_KEEP_SCREEN_ON must return on resume", hasKeepScreenOnFlag())
+
+        scenario.onActivity { it.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+        await { activityValue { it.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE } }
+        scenario.recreate()
+        await { activityValue { it.findViewById<Button>(R.id.stop).isShown } }
+        assertTrue(activityValue { it.findViewById<CheckBox>(R.id.keep_screen_on).isChecked })
+        assertTrue(hasKeepScreenOnFlag())
+        scenario.onActivity { activity ->
+            for (id in listOf(R.id.keep_screen_on, R.id.screen_flash)) {
+                val toggle = activity.findViewById<View>(id)
+                val visible = android.graphics.Rect()
+                assertTrue("Landscape playback toggle $id is hidden", toggle.getGlobalVisibleRect(visible))
+                assertEquals("Landscape playback toggle $id is clipped horizontally", toggle.width, visible.width())
+                assertEquals("Landscape playback toggle $id is clipped vertically", toggle.height, visible.height())
+            }
+        }
+
+        click()
+        await { currentState().phase == Phase.STOPPED }
+        assertFalse("FLAG_KEEP_SCREEN_ON must clear on settings", hasKeepScreenOnFlag())
+        assertFalse(activityValue { it.findViewById<View>(R.id.keep_screen_on).isShown })
+        assertTrue(SettingsStore(context).keepScreenOn)
+
+        scenario.close()
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        await { activityValue { it.findViewById<Button>(R.id.start_stop).isEnabled } }
+        assertFalse(hasKeepScreenOnFlag())
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        assertTrue(activityValue { it.findViewById<CheckBox>(R.id.keep_screen_on).isChecked })
+        assertTrue(hasKeepScreenOnFlag())
+
+        scenario.onActivity { it.findViewById<CheckBox>(R.id.keep_screen_on).performClick() }
+        assertFalse(SettingsStore(context).keepScreenOn)
+        assertFalse(hasKeepScreenOnFlag())
+        click()
+        await { currentState().phase == Phase.STOPPED }
+        assertReleased()
+    }
+
+    @Test fun disablingScreenFlashSuppressesIntervalAndCompletionFlashesAndPersists() {
+        selectSound(TickSound.NONE)
+        for (mode in LimitMode.entries) {
+            configure(2, 2, false)
+            if (mode == LimitMode.TIME) configureTime(0, 3)
+            val observedColors = mutableListOf<Int>()
+            lateinit var root: View
+            scenario.onActivity { root = it.findViewById(R.id.root) }
+            val observer: (SessionState) -> Unit = { state ->
+                if (state.phase == Phase.PLAYING && state.lastIntervalAtMillis != null) {
+                    observedColors.add((root.background as ColorDrawable).color)
+                }
+            }
+            instrumentation.runOnMainSync { service.observe(observer) }
+            try {
+                click()
+                await { currentState().phase == Phase.PLAYING }
+                if (mode == LimitMode.COUNT) {
+                    scenario.onActivity { it.findViewById<CheckBox>(R.id.screen_flash).performClick() }
+                    assertFalse(SettingsStore(context).screenFlash)
+                } else {
+                    assertFalse("Screen flash off choice must persist across sessions",
+                        activityValue { it.findViewById<CheckBox>(R.id.screen_flash).isChecked })
+                }
+                await { currentState().phase == Phase.COMPLETE }
+                instrumentation.runOnMainSync {
+                    assertEquals("Expected two cues in $mode", 2, observedColors.size)
+                    assertTrue("Flashes must stay pure black in $mode: $observedColors",
+                        observedColors.all { it == Color.BLACK })
+                }
+                assertReleased()
+            } finally {
+                instrumentation.runOnMainSync { service.removeObserver(observer) }
+            }
+            if (mode == LimitMode.COUNT) {
+                scenario.close()
+                scenario = ActivityScenario.launch(MainActivity::class.java)
+                await { activityValue { it.findViewById<Button>(R.id.start_stop).isEnabled } }
+            }
+        }
+
+        // Re-enabling flashes mid-session restores visual cues on subsequent intervals.
+        configure(1, 2, true)
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        scenario.onActivity { it.findViewById<CheckBox>(R.id.screen_flash).performClick() }
+        assertTrue(SettingsStore(context).screenFlash)
+        await { playbackBackground() == context.getColor(R.color.interval_flash) }
+        click()
+        await { currentState().phase == Phase.STOPPED }
+        assertReleased()
+    }
+
+    @Test fun midFlashDisableClearsImmediatelyAndCompletionClearsKeepScreenOn() {
+        SettingsStore(context).keepScreenOn = true
+        SettingsStore(context).screenFlash = true
+        configure(1, 2, false)
+        selectSound(TickSound.NONE)
+        click()
+        await { currentState().phase == Phase.PLAYING }
+        assertTrue(hasKeepScreenOnFlag())
+        await { playbackBackground() == context.getColor(R.color.interval_flash) }
+        scenario.onActivity { activity ->
+            val flash = activity.findViewById<CheckBox>(R.id.screen_flash)
+            flash.performClick()
+            assertEquals(Color.BLACK, (activity.findViewById<View>(R.id.root).background as ColorDrawable).color)
+            // Re-enabling immediately must not replay the already-suppressed interval flash.
+            flash.performClick()
+            assertEquals(Color.BLACK, (activity.findViewById<View>(R.id.root).background as ColorDrawable).color)
+        }
+        await { currentState().phase == Phase.COMPLETE }
+        assertFalse("FLAG_KEEP_SCREEN_ON must clear after natural completion", hasKeepScreenOnFlag())
+        assertReleased()
+    }
+
     private fun selectSound(sound: TickSound) = scenario.onActivity { activity ->
         for (id in listOf(R.id.sound, R.id.boundary_sound)) {
             activity.findViewById<Spinner>(id).setSelection(sound.ordinal)
@@ -1355,6 +1509,10 @@ class TickAppTest {
     }
 
     private fun playbackBackground() = activityValue { (it.findViewById<View>(R.id.root).background as ColorDrawable).color }
+
+    private fun hasKeepScreenOnFlag() = activityValue {
+        (it.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) != 0
+    }
 
     private fun assertIntervalRemaining(seconds: Long) {
         assertEquals(context.getString(R.string.interval_remaining, formatTimer(seconds)),

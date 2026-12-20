@@ -23,11 +23,14 @@ import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
+import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.ArrayAdapter
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -57,6 +60,8 @@ class MainActivity : Activity() {
     private lateinit var elapsed: TextView
     private lateinit var stopButton: Button
     private lateinit var pauseButton: Button
+    private lateinit var keepScreenOn: CheckBox
+    private lateinit var screenFlash: CheckBox
     private var service: TickService? = null
     private var bound = false
     private var startPending = false
@@ -70,6 +75,7 @@ class MainActivity : Activity() {
     private var intervalPickerSeconds = 10
     internal var intervalPicker: IntervalPickerDialog? = null
     private var visible = false
+    private var suppressedFlashAt: Long? = null
     private val timerHandler = Handler(Looper.getMainLooper())
     private val clearFlash = Runnable { renderBackground(session.active || startPending) }
     private val timerTick = object : Runnable {
@@ -139,6 +145,8 @@ class MainActivity : Activity() {
         minutes = findViewById(R.id.time_minutes)
         seconds = findViewById(R.id.time_seconds)
         limitMode = findViewById(R.id.limit_mode)
+        keepScreenOn = findViewById(R.id.keep_screen_on)
+        screenFlash = findViewById(R.id.screen_flash)
         configureLayout()
         unlimited = findViewById(R.id.unlimited)
         sound = findViewById(R.id.sound)
@@ -169,6 +177,7 @@ class MainActivity : Activity() {
         intervalPickerMinutes = savedInstanceState?.getInt("interval_picker_minutes") ?: 0
         intervalPickerSeconds = savedInstanceState?.getInt("interval_picker_seconds") ?: 10
         showSettings(store.load())
+        syncDisplayOptions()
 
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -242,11 +251,23 @@ class MainActivity : Activity() {
             }
             startService(Intent(this, TickService::class.java).setAction(action))
         }
+        keepScreenOn.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingFields) return@setOnCheckedChangeListener
+            store.keepScreenOn = isChecked
+            updateKeepScreenOn()
+        }
+        screenFlash.setOnCheckedChangeListener { _, isChecked ->
+            if (updatingFields) return@setOnCheckedChangeListener
+            store.screenFlash = isChecked
+            if (!isChecked) suppressedFlashAt = session.lastIntervalAtMillis
+            renderBackground(session.active || startPending)
+        }
         render()
     }
 
     private fun configureLayout() {
         val configuration = resources.configuration
+        val density = resources.displayMetrics.density
         if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE && configuration.fontScale < 1.3f) {
             findViewById<View>(R.id.setup_subtitle).visibility = View.GONE
             findViewById<LinearLayout>(R.id.setup_header).orientation = LinearLayout.HORIZONTAL
@@ -255,7 +276,7 @@ class MainActivity : Activity() {
                     width = 0
                     weight = if (id == R.id.brand_header) 1f else 2f
                     topMargin = 0
-                    marginStart = if (id == R.id.limit_mode) (16 * resources.displayMetrics.density).toInt() else 0
+                    marginStart = if (id == R.id.limit_mode) (16 * density).toInt() else 0
                 }
             }
             findViewById<LinearLayout>(R.id.number_fields).orientation = LinearLayout.HORIZONTAL
@@ -263,16 +284,56 @@ class MainActivity : Activity() {
                 findViewById<View>(id).layoutParams = (findViewById<View>(id).layoutParams as LinearLayout.LayoutParams).apply {
                     width = 0
                     weight = 1f
-                    marginStart = if (id == R.id.settings_details) (24 * resources.displayMetrics.density).toInt() else 0
+                    marginStart = if (id == R.id.settings_details) (24 * density).toInt() else 0
                 }
             }
             for (id in listOf(R.id.sound_fields, R.id.boundary_sound_fields)) {
                 val fields = (findViewById<LinearLayout>(id).getChildAt(1) as FrameLayout)
                 fields.getChildAt(0).layoutParams = FrameLayout.LayoutParams(
-                    (92 * resources.displayMetrics.density).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
+                    (92 * density).toInt(), FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER_VERTICAL)
                 fields.getChildAt(1).layoutParams = FrameLayout.LayoutParams(
                     FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT).apply {
-                    marginStart = (92 * resources.displayMetrics.density).toInt()
+                    marginStart = (92 * density).toInt()
+                }
+            }
+            val playbackHeader = findViewById<LinearLayout>(R.id.playback_header)
+            val playbackOptions = findViewById<LinearLayout>(R.id.playback_display_options)
+            (playbackOptions.parent as ViewGroup).removeView(playbackOptions)
+            findViewById<View>(R.id.playback_brand).layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            playbackOptions.gravity = Gravity.CENTER
+            playbackOptions.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (16 * density).toInt()
+            }
+            playbackHeader.addView(playbackOptions, 1)
+            for ((toggle, shortLabel, fullLabel) in listOf(
+                Triple(keepScreenOn, R.string.keep_screen_on_short, R.string.keep_screen_on),
+                Triple(screenFlash, R.string.screen_flash_short, R.string.screen_flash),
+            )) {
+                toggle.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
+                toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+                toggle.setText(shortLabel)
+                toggle.contentDescription = getString(fullLabel)
+                toggle.layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply {
+                    marginEnd = if (toggle === keepScreenOn) (8 * density).toInt() else 0
+                }
+            }
+        } else if (configuration.fontScale >= 1.3f) {
+            val playbackOptions = findViewById<LinearLayout>(R.id.playback_display_options)
+            val vertical = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+            if (vertical) playbackOptions.orientation = LinearLayout.VERTICAL
+            for (toggle in listOf(keepScreenOn, screenFlash)) {
+                toggle.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE)
+                toggle.maxLines = 2
+                toggle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+                if (vertical) {
+                    toggle.layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        bottomMargin = if (toggle === keepScreenOn) (8 * density).toInt() else 0
+                    }
                 }
             }
         }
@@ -315,6 +376,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         visible = true
+        syncDisplayOptions()
         button.isEnabled = false
         stopButton.isEnabled = false
         pauseButton.isEnabled = false
@@ -328,6 +390,7 @@ class MainActivity : Activity() {
 
     override fun onStop() {
         visible = false
+        updateKeepScreenOn()
         timerHandler.removeCallbacks(timerTick)
         renderBackground(session.active || startPending)
         preview.stop()
@@ -550,6 +613,7 @@ class MainActivity : Activity() {
         val selectedBoundarySound = selectedBoundarySound()
         session = SessionState(Phase.LOADING, settings = TickSettings(intervalSeconds, count, unlimited.isChecked,
             selectedSound, mode, limit, selectedBoundarySound))
+        syncDisplayOptions()
         render()
         try {
             startForegroundService(Intent(this, TickService::class.java).setAction(TickService.ACTION_START)
@@ -589,8 +653,27 @@ class MainActivity : Activity() {
         findViewById<View>(R.id.playback_notification_hint).visibility = visibility
     }
 
+    private fun syncDisplayOptions() {
+        updatingFields = true
+        keepScreenOn.isChecked = store.keepScreenOn
+        screenFlash.isChecked = store.screenFlash
+        updatingFields = false
+    }
+
+    private fun updateKeepScreenOn() {
+        val keepOn = visible &&
+            (session.phase == Phase.LOADING || session.phase == Phase.PLAYING) &&
+            store.keepScreenOn
+        if (keepOn) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
     private fun render() {
         val active = session.active || startPending
+        updateKeepScreenOn()
         renderBackground(active)
         findViewById<View>(R.id.configuration_screen).visibility = if (active) View.GONE else View.VISIBLE
         findViewById<View>(R.id.playback_screen).visibility = if (active) View.VISIBLE else View.GONE
@@ -644,9 +727,12 @@ class MainActivity : Activity() {
     @Suppress("DEPRECATION") // Older Android versions use bar colors and decor flags.
     private fun renderBackground(active: Boolean) {
         timerHandler.removeCallbacks(clearFlash)
+        if (!active) suppressedFlashAt = null
         val now = SystemClock.elapsedRealtime()
-        val flashRemaining = if (visible && session.phase == Phase.PLAYING) {
-            session.lastIntervalAtMillis?.let { INTERVAL_FLASH_MILLIS - (now - it) } ?: 0L
+        val lastInterval = session.lastIntervalAtMillis
+        if (!store.screenFlash && lastInterval != null) suppressedFlashAt = lastInterval
+        val flashRemaining = if (visible && session.phase == Phase.PLAYING && store.screenFlash && lastInterval != suppressedFlashAt) {
+            lastInterval?.let { INTERVAL_FLASH_MILLIS - (now - it) } ?: 0L
         } else 0L
         val background = when {
             !active -> getColor(R.color.background)

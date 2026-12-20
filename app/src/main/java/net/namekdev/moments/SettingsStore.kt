@@ -28,6 +28,14 @@ class SettingsStore(context: Context) {
         }.apply()
     }
 
+    var keepScreenOn: Boolean
+        get() = preferences.getBoolean("keep_screen_on", false)
+        set(value) { preferences.edit().putBoolean("keep_screen_on", value).apply() }
+
+    var screenFlash: Boolean
+        get() = preferences.getBoolean("screen_flash", true)
+        set(value) { preferences.edit().putBoolean("screen_flash", value).apply() }
+
     var notificationRequested: Boolean
         get() = preferences.getBoolean("notification_requested", false)
         set(value) { preferences.edit().putBoolean("notification_requested", value).apply() }

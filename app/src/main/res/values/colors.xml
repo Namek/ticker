@@ -12,6 +12,12 @@
     <color name="playback_panel">#222E25</color>
     <color name="playback_muted">#B7C7B9</color>
     <color name="playback_accent">#9ED4AC</color>
+    <color name="playback_toggle_off_bg">#0D120E</color>
+    <color name="playback_toggle_off_stroke">#2A362C</color>
+    <color name="playback_toggle_off_text">#859688</color>
+    <color name="playback_toggle_on_bg">#17271C</color>
+    <color name="playback_toggle_on_stroke">#4E7A5A</color>
+    <color name="playback_toggle_on_text">#A8DBB5</color>
     <!-- Brightness makes both cues visible when the display removes color. -->
     <color name="interval_flash">#88585C</color>
     <color name="completion_flash">#50785C</color>
