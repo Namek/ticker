@@ -69,7 +69,7 @@
     <string name="resume">Resume</string>
     <string name="keep_screen_on">Keep screen on</string>
     <string name="keep_screen_on_short">Screen on</string>
-    <string name="screen_flash">Screen flash</string>
+    <string name="screen_flash">Interval flash</string>
     <string name="screen_flash_short">Flash</string>
     <string name="elapsed_label">Elapsed</string>
     <string name="remaining_label">Time left</string>
